@@ -351,7 +351,7 @@ production caches `.js` and `.css` for 4 hours.
 
 - **One X-ray at a time, on the first series.** Its loading bar does not animate.
 - **The Latest button is drawn on the canvas,** so a screen reader does not announce it; the `End` key does the same and is named in the canvas label.
-- **Touch was tested on one real phone** (Android, Chrome) and with Chrome's emulated touch at 375 x 812. Not on iOS.
+- **Touch was tested on two real phones**, an Android (Chrome) and an iPhone, and with Chrome's emulated touch at 375 x 812. The iPhone check was by hand on 13 December and found nothing wrong; it has no written list of what was pressed. No iPad and no other iOS browser.
 - **The fallback has not fired in production.** It is tested with fake feeds and was run locally without a key (pill went from "live: down" to REPLAY); the switch back to live is covered only by the unit test.
 - **The shipped recording has BTC/USD and EUR/USD only** (6 minutes, looped). During a fallback, a symbol that is not in the recording (ETH/USD in production) shows an empty chart, unless the server recorded its own ticks with `RECORD=1`.
 - **During a replay fallback, timeframes above 1m show synthetic history** before the replayed minutes. The pill says REPLAY throughout.
