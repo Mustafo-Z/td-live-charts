@@ -167,7 +167,18 @@ does not claim to. What it does do:
 - **No DOM storage.** One canvas, no data attributes, no hidden nodes, no `localStorage`.
 - **State, not data.** `getState()` returns counters, the view and the last candle. Events carry the one candle they are about.
 - **Bounded.** Candles per series and timeframe are capped (`maxCandles`), the revision log at 500; older entries are dropped and counted.
+- **No third-party code.** The library and the demo page load nothing from another origin and send nothing anywhere but the demo server. The demo host sits behind Cloudflare, which can inject its own scripts into HTML (`static.cloudflareinsights.com/beacon.min.js`, `/cdn-cgi/rum`, `/cdn-cgi/challenge-platform`). The server now sends `Cache-Control: no-cache, no-transform` on HTML, and after that I found none of them in the served HTML or in Chrome's request log on the main page and the harness. That is the CDN's choice per zone and per visitor, not something the origin controls: if you see them, they are the host's, not the library's, and any listeners or timers they add are not the chart's. The harness counts only registrations made from `tdcharts.js`.
 - **The key stays on the server.** The browser never talks to Twelve Data. The server's API serves only what it holds in memory (3,000 candles per interval).
+
+## Speed, measured
+
+The demo's stats strip shows two numbers the page measures itself: **first candle**
+(navigation start to the first painted frame that has candles) and **timeframe
+switch** (click to the first painted frame after that timeframe's history arrived).
+Against production from a test VM about 0.4 s of round trip away, phone viewport,
+cold cache: first candle 1,054 ms median (2,424 ms before the requests were made
+parallel), timeframe switch about 440 ms. Both are one network round trip plus a
+few milliseconds; method and raw numbers are in [NOTES.md](NOTES.md).
 
 ## Bounded memory, measured
 

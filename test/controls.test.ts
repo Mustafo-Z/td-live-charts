@@ -69,6 +69,7 @@ test('first frame, before any data: axes, title and "Loading history"; gone once
   assert.ok(texts(empty).includes('Loading history...'));
   assert.ok(texts(empty).includes('BTC/USD · 1m'));
   assert.ok(texts(empty).includes('UTC'), 'the time axis is there');
+  assert.deepEqual(texts(empty).sort(), ['BTC/USD · 1m', 'Loading history...', 'UTC'], 'no price or time labels yet: there is nothing to label');
   const plot = [empty.plotWidth, empty.plotHeight];
   chart.setHistory('p', [candle(0), candle(1)]);
   const full = chart.buildScene(800, 400);

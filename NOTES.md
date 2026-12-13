@@ -18,3 +18,22 @@ Every time something breaks, append an entry: what broke, the fix, and the gener
 - Broke: the CDN in front of the mini rewrites `cache-control` on .js and .css to `max-age=14400`, so a browser that had loaded M1 kept running M1's script for up to 4 hours. HTML is not cached.
 - Fix: the build adds a content hash to every asset URL in the HTML (`scripts/build.mjs`).
 - Rule: after a deploy, check that the browser runs the new code, not only that the server serves it.
+
+## 2026-12-13 13:56  The pill said STALE during normal running
+- Broke: LIVE -> STALE 5s -> LIVE within 25 s in production. BTC/USD ticks come in bursts; 5 quiet seconds are normal, and "no update for 5 s" cannot tell a quiet market from a dead feed.
+- Fix: the server heartbeats every 2 s with the time of its last upstream tick; STALE needs 15 s of upstream silence, RECONNECTING 6 s of server silence (DECISIONS.md 17). Afterwards, 90 s of watching production: the pill stayed LIVE through a 7.1 s gap between chart updates.
+- Rule: a threshold on silence needs to know whose silence it is. Measure the feed's normal rhythm before choosing one.
+
+## 2026-12-13 13:56  First load: requests in a row, each paying the network round trip
+- Broke: the first candle needed four round trips one after another: HTML, demo.js, /api/symbols, then the WebSocket had to open before /api/candles even started. The server answers in 1-7 ms; each round trip costs 0.4-1.1 s on the network path.
+- Fix: `<link rel="preload" as="fetch">` for the default candles URL, so it leaves with the CSS and the script; the script reuses that response (one candles request in the network log, not two); the WebSocket opens at the same time and its updates wait for the history; /api/symbols only fills the menu; the chart frame with "Loading history..." is drawn on the first frame.
+- Measured: Chrome over DevTools protocol, 390x844 phone viewport with touch, cache disabled, 5 runs each against production, from my VM (round trip about 0.4 s). Time from navigation start to the first frame with candles.
+  - Before (commit 4b394cc): median 2,424 ms (2,391 to 2,628). /api/candles started at about 1,900 ms.
+  - After (commit 39c1e70): median 1,054 ms (1,039 to 1,341). /api/candles starts at about 410 ms, with the CSS and the script.
+  - The page's own stats strip read 1,010 to 1,279 ms on the same runs ("first candle"), and "timeframe switch" 437 to 445 ms (1m to 1D, one round trip).
+  - On the path where each round trip costs 0.5-1.1 s (4.3 s before), expect about three round trips less; I did not measure from there.
+- Rule: count the round trips that happen in a row, not the server time. Anything the page will certainly need goes in the HTML.
+
+## 2026-12-13 13:56  Cloudflare and the page
+- Checked: `Cache-Control: no-cache, no-transform` on every HTML page. Before the deploy the HTML served for `/` contained one line matching `cloudflare|cdn-cgi` (I counted it and did not save it). After: none in the HTML (curl with a desktop and an iPhone user agent, 4 fetches) and no script or request to cloudflareinsights.com or /cdn-cgi/ in Chrome, desktop and phone size, on `/` and on the harness.
+- Not known: whether the header did it or the injection is sampled or set per visitor. The zone settings are not visible from here.

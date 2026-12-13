@@ -174,11 +174,11 @@ export function buildScene(input: SceneInput, out: Scene): Scene {
   out.line(0, plotH, width, plotH, theme.axis);
   for (let p = firstPrice; p <= range.max; p += step) {
     const y = Math.round(yOfPrice(range, plotH, p));
-    if (y > size / 2 && y < plotH - size / 2) out.text(plotW + 8, y, p.toFixed(d), theme.text, 'left', size);
+    if (!input.loading && y > size / 2 && y < plotH - size / 2) out.text(plotW + 8, y, p.toFixed(d), theme.text, 'left', size);
   }
   for (let t = Math.ceil(fromTime / tStep) * tStep; t <= toTime; t += tStep) {
     const x = Math.round(xs(view, plotW, t / view.interval + 0.5));
-    if (x > 20 && x < plotW - 20) out.text(x, plotH + TIME_AXIS_HEIGHT / 2, formatTick(t), theme.text, 'center', size, t % 86400 === 0);
+    if (!input.loading && x > 20 && x < plotW - 20) out.text(x, plotH + TIME_AXIS_HEIGHT / 2, formatTick(t), theme.text, 'center', size, t % 86400 === 0);
   }
   out.text(width - 8, plotH + TIME_AXIS_HEIGHT / 2, 'UTC', theme.text, 'right', size);
 
