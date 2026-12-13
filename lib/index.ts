@@ -1,0 +1,80 @@
+// Public API. The demo, the examples and the test harness use only this file.
+import { mount } from './canvas/mount.ts';
+import { ChartCore } from './core/chart.ts';
+import type { Scene } from './core/scene.ts';
+import { DEFAULT_THEME, type Candle, type ChartEvents, type ChartOptions, type ChartState, type SeriesOptions, type Update, type UpdateResult } from './core/types.ts';
+
+export type { Candle, Tick, Update, UpdateResult, ChartOptions, ChartState, ChartEvents, SeriesOptions, Theme, Counters, Gaps } from './core/types.ts';
+export type { Scene, DrawCommand } from './core/scene.ts';
+export { TIMEFRAMES } from './core/types.ts';
+
+export interface HistoryOptions {
+  timeframe?: string; // which timeframe the candles are for; default: the shown one
+  merge?: boolean; // keep existing candles and merge these in (reconnect refetch)
+}
+
+interface ChartData {
+  // Adds a series or changes its options. The first series owns the legend.
+  setSeries(id: string, options?: SeriesOptions): void;
+  // Sets history for the shown timeframe or the base interval. Returns false if
+  // the candles are for neither (a response that arrived after a timeframe switch).
+  setHistory(id: string, candles: readonly Candle[], options?: HistoryOptions): boolean;
+  // Applies one live tick or one base-interval candle; returns what happened to it.
+  update(id: string, update: Update): UpdateResult;
+  setTimeframe(timeframe: string): void;
+  on<K extends keyof ChartEvents>(event: K, fn: (payload: ChartEvents[K]) => void): void;
+  off<K extends keyof ChartEvents>(event: K, fn: (payload: ChartEvents[K]) => void): void;
+  // A frozen snapshot: view, counters, gaps. Never the series itself.
+  getState(): ChartState;
+  destroy(): void;
+}
+
+export interface Chart extends ChartData {
+  // No arguments: fit the container again. With both: take a fixed size in CSS pixels.
+  resize(width?: number, height?: number): void;
+}
+
+export interface HeadlessChart extends ChartData {
+  resize(width: number, height: number): void;
+  // The draw commands for one frame. The returned scene is reused by the next call.
+  buildScene(width?: number, height?: number): Scene;
+}
+
+export function createChart(container: HTMLElement, options: ChartOptions = {}): Chart {
+  let invalidate = () => {};
+  const core = new ChartCore(options, () => invalidate());
+  const view = mount(container, core, options.theme?.font ?? DEFAULT_THEME.font);
+  invalidate = view.invalidate;
+  return {
+    ...dataMethods(core),
+    resize: (width, height) => view.resize(width, height),
+    destroy() {
+      view.disposables.dispose();
+      core.destroy();
+    },
+  };
+}
+
+// The same chart with no screen: for Node, tests, and other renderers.
+export function createHeadlessChart(options: ChartOptions = {}): HeadlessChart {
+  const core = new ChartCore(options);
+  return {
+    ...dataMethods(core),
+    resize: (width, height) => core.resize(width, height),
+    buildScene: (width, height) => core.buildScene(width, height),
+    destroy: () => core.destroy(),
+  };
+}
+
+// The core stays inside these closures: nothing on the returned object leads to the series.
+function dataMethods(core: ChartCore): Omit<ChartData, 'destroy'> {
+  return {
+    setSeries: (id, options) => core.setSeries(id, options),
+    setHistory: (id, candles, options) => core.setHistory(id, candles, options),
+    update: (id, update) => core.update(id, update),
+    setTimeframe: (timeframe) => core.setTimeframe(timeframe),
+    on: (event, fn) => core.on(event, fn),
+    off: (event, fn) => core.off(event, fn),
+    getState: () => core.getState(),
+  };
+}

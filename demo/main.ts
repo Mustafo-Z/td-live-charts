@@ -1,0 +1,81 @@
+// The demo page. It uses only the library's public API: createChart and connectFeed.
+import { createChart, TIMEFRAMES, type Candle, type Chart, type Update } from '../lib/index.ts';
+import { connectFeed, type Feed } from '../lib/feed/index.ts';
+
+// The library's timeframe names -> this server's interval names.
+const SERVER_INTERVAL: Record<string, string> = { '1m': '1min', '5m': '5min', '15m': '15min', '1h': '1h', '4h': '4h', '1D': '1day' };
+const $ = (id: string) => document.getElementById(id)!;
+
+let chart: Chart | undefined;
+let feed: Feed | undefined;
+let timeframe = '1m';
+let server = { mode: '', state: '', tps: 0, clients: 0 };
+let socketOpen = false;
+
+function open(symbol: string): void {
+  // Switching symbol tears the chart down and builds a new one, which also
+  // exercises destroy() on every switch.
+  feed?.close();
+  chart?.destroy();
+  chart = createChart($('chart'), { timeframe });
+  chart.setSeries('price', { type: 'candles', label: symbol });
+  chart.on('timeframe', (e) => { timeframe = e.timeframe; showTimeframe(); });
+  feed = connectFeed(chart, {
+    url: `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`,
+    seriesId: 'price',
+    history: async (tf, since) => {
+      const q = new URLSearchParams({ symbol, interval: SERVER_INTERVAL[tf], limit: '1500' });
+      if (since !== undefined) q.set('since', String(since));
+      const body = await (await fetch(`/api/candles?${q}`)).json();
+      return (body.candles ?? []) as Candle[];
+    },
+    onOpen: (send) => send({ type: 'sub', symbol, interval: '1min' }),
+    onStatus: (s) => { socketOpen = s === 'open'; showFeed(); },
+    parse: (m: any): Update[] | null => {
+      if (m.type === 'status') { server = m; showFeed(); return null; }
+      if (m.type !== 'u') return null;
+      return m.candles.filter((c: any) => c.s === symbol && c.i === '1min').map((c: any) => c.c as Candle);
+    },
+  });
+}
+
+// The label comes from the server's feed mode: LIVE, REPLAY or SIM, never guessed here.
+function showFeed(): void {
+  const up = socketOpen && (server.mode !== 'live' || server.state === 'live');
+  $('feed').textContent = !socketOpen ? 'reconnecting' : up ? server.mode : `live: ${server.state}`;
+  $('feed').className = `pill ${up ? server.mode : 'down'}`;
+}
+
+function showTimeframe(): void {
+  document.querySelectorAll<HTMLElement>('#tf button').forEach((b) => b.classList.toggle('on', b.dataset.tf === timeframe));
+}
+
+$('tf').innerHTML = Object.keys(TIMEFRAMES).map((tf) => `<button data-tf="${tf}">${tf}</button>`).join('');
+$('tf').addEventListener('click', (e) => {
+  const tf = (e.target as HTMLElement).dataset.tf;
+  if (tf) chart?.setTimeframe(tf);
+});
+$('symbol').addEventListener('change', (e) => open((e.target as HTMLSelectElement).value));
+showTimeframe();
+
+// Counters straight from getState(): what the chart did with every update.
+setInterval(() => {
+  const s = chart?.getState().series.price;
+  if (!s) return;
+  const c = s.counters;
+  const cell = (label: string, value: string | number) => `<span>${label} <b>${value}</b></span>`;
+  $('hud').innerHTML = [
+    cell('candles', s.candles), cell('appended', c.appended), cell('updated', c.updated), cell('merged late', c.merged + c.inserted),
+    cell('duplicates', c.duplicate), cell('dropped', c.dropped), cell('missing intervals', s.gaps.count),
+    cell('server ticks/s', server.tps.toFixed(1)), cell('clients', server.clients),
+  ].join('');
+}, 1000);
+
+(async () => {
+  const { symbols } = (await (await fetch('/api/symbols')).json()) as { symbols: string[] };
+  $('symbol').innerHTML = symbols.map((s) => `<option>${s}</option>`).join('');
+  const want = new URLSearchParams(location.search).get('symbol') ?? '';
+  const symbol = symbols.includes(want) ? want : symbols[0];
+  ($('symbol') as HTMLSelectElement).value = symbol;
+  open(symbol);
+})();

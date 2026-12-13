@@ -1,0 +1,45 @@
+# Update rules
+
+What the chart does with every tick or candle passed to `update(id, tickOrCandle)`.
+Each call returns one of the results below, the `update` event carries it, and
+`getState().series[id].counters` counts them. Code: `lib/core/store.ts`. Tests:
+`test/core-store.test.ts`, one test per rule.
+
+A tick is `{ time, price }`; a candle is `{ time, open, high, low, close }`. `time`
+is UNIX seconds. An update belongs to the interval `floor(time / interval) * interval`.
+
+| The update is for...                                   | Result      | What happens |
+|--------------------------------------------------------|-------------|--------------|
+| the same interval as the last candle                   | `updated`   | The last candle is updated in place. |
+| a newer interval than the last candle                  | `appended`  | A new candle is added at the end. |
+| an older interval that has a candle                    | `merged`    | That candle is updated by time. No candle moves. |
+| an older interval that has no candle (it was a gap)    | `inserted`  | A candle is inserted at its place in time order. |
+| the same thing again                                   | `duplicate` | Ignored and counted. |
+| an interval older than the kept window                 | `dropped`   | Ignored and counted. |
+| a non-finite time or price                             | `invalid`   | Ignored and counted. |
+
+Details:
+
+- **Tick into a candle.** High and low widen. The close changes only if the tick's
+  time is not older than the tick that set the current close, so a late tick can
+  widen an old candle but cannot move its close. Ticks with the same timestamp
+  are applied in arrival order (the feed's timestamps are sometimes whole minutes).
+- **Candle into a candle.** A candle from the source replaces the stored candle for
+  its interval.
+- **Duplicate.** For ticks: the same time and price as the previous tick (the
+  feed repeats its last message). For candles: all four prices equal the stored candle.
+- **Kept window.** A series keeps at most `maxCandles` candles (default 5,000).
+  When it is full the oldest are removed, and from then on nothing older than the
+  first kept candle is accepted.
+- **Missing intervals.** An interval with no data keeps its slot on the time axis
+  and is drawn as an empty band; candles are never moved together to hide it.
+  `getState().series[id].gaps` reports `{ count, ranges: [{ from, to }] }`
+  (the first 50 ranges).
+- **Higher timeframes.** Live updates are always at the base interval (1 minute).
+  When 5m, 15m, 1h, 4h or 1D is shown, the candle for the current interval is
+  the history candle for it combined with the 1-minute candles inside it:
+  history's open, the widest high and low, the newest close.
+- **Reconnect.** The feed adapter refetches history from the last candle on and
+  passes it with `{ merge: true }`: each candle goes through the rules above, so
+  nothing is duplicated. Data changes never move the view unless it is on the
+  live edge, so the user's zoom and pan survive.

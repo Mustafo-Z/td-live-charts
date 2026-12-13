@@ -1,4 +1,5 @@
-// Wiring: feed -> candle store -> hub -> browsers, plus the REST API and the web app.
+// The demo's data source: feed -> candle store -> hub -> browsers, plus the REST
+// API. It also serves the built library and demo page from dist/.
 import http from 'node:http';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -105,7 +106,7 @@ async function backfill(): Promise<void> {
 
 const api = makeApi({ store, symbols: SYMBOLS, health });
 const DIST = path.resolve('dist');
-const TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml' };
+const TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.ts': 'text/plain; charset=utf-8', '.map': 'application/json' };
 
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url ?? '/', 'http://localhost');
@@ -114,9 +115,7 @@ const server = http.createServer(async (req, res) => {
     const file = path.join(DIST, url.pathname === '/' ? 'index.html' : url.pathname);
     if (!file.startsWith(DIST)) throw new Error('outside dist');
     const body = await readFile(file);
-    // Vite puts a content hash in asset names, so they can be cached for good.
-    const cache = url.pathname.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache';
-    res.writeHead(200, { 'content-type': TYPES[path.extname(file)] ?? 'application/octet-stream', 'cache-control': cache });
+    res.writeHead(200, { 'content-type': TYPES[path.extname(file)] ?? 'application/octet-stream', 'cache-control': 'no-cache' });
     res.end(body);
   } catch {
     res.writeHead(404, { 'content-type': 'application/json' });

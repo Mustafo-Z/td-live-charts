@@ -2,7 +2,7 @@
 // One code path for live, replayed and simulated ticks.
 import type { Tick } from '../types.ts';
 
-export const INTERVALS: Record<string, number> = { '1min': 60, '5min': 300, '15min': 900, '1h': 3600, '1day': 86400 };
+export const INTERVALS: Record<string, number> = { '1min': 60, '5min': 300, '15min': 900, '1h': 3600, '4h': 14400, '1day': 86400 };
 
 export interface Candle {
   time: number; // bucket start, UNIX seconds, UTC
@@ -37,8 +37,9 @@ export class CandleStore {
     this.max = maxCandles;
   }
 
-  get(symbol: string, interval: string, limit = 500): Candle[] {
-    return (this.series.get(`${symbol}|${interval}`) ?? []).slice(-limit);
+  // The newest `limit` candles, or only those from `since` (UNIX seconds) on.
+  get(symbol: string, interval: string, limit = 500, since = -Infinity): Candle[] {
+    return (this.series.get(`${symbol}|${interval}`) ?? []).slice(-limit).filter((c) => c.time >= since);
   }
 
   lastTick(symbol: string): Tick | undefined {
