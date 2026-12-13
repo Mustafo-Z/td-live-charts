@@ -1,0 +1,28 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>td-live-charts: plain script tag</title>
+<!-- The smallest use: one script tag, no build step, no framework. -->
+<body style="margin:0;background:#0b0e14">
+<div id="chart" style="height:100vh"></div>
+<script src="../tdcharts.js"></script>
+<script>
+  const chart = TDCharts.createChart(document.getElementById('chart'), { timeframe: '1m' });
+  chart.setSeries('price', { type: 'candles', label: 'DEMO' });
+
+  // 300 minutes of made-up history, then one tick every 200 ms.
+  let time = Math.floor(Date.now() / 60000) * 60 - 300 * 60;
+  let price = 100;
+  const history = [];
+  for (let i = 0; i < 300; i++, time += 60) {
+    const open = price;
+    price += (Math.random() - 0.5) * 0.8;
+    history.push({ time, open, high: Math.max(open, price) + Math.random() * 0.3, low: Math.min(open, price) - Math.random() * 0.3, close: price });
+  }
+  chart.setHistory('price', history);
+  setInterval(() => {
+    time += 5;
+    price += (Math.random() - 0.5) * 0.2;
+    chart.update('price', { time, price });
+  }, 200);
+</script>

@@ -1,0 +1,200 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>td-live-charts: test harness</title>
+<!-- A scripted feed and one button per failure a real feed produces. Every
+     counter on this page is read from the chart's public API (getState and the
+     `update` event) or from the wrapped browser functions below. -->
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #0b0e14; color: #c9d1d9; font: 13px/1.4 system-ui, sans-serif; display: grid; grid-template-rows: auto 1fr auto; height: 100dvh; }
+  header, footer { padding: 8px 12px; display: flex; gap: 6px; flex-wrap: wrap; align-items: center; border-bottom: 1px solid #1f2633; }
+  footer { border: 0; border-top: 1px solid #1f2633; gap: 4px 16px; font-variant-numeric: tabular-nums; }
+  button, select { background: #131a24; color: #c9d1d9; border: 1px solid #263042; border-radius: 6px; padding: 5px 9px; font: inherit; cursor: pointer; }
+  button:hover { border-color: #2469f0; }
+  #chart { min-height: 0; }
+  footer span { color: #8b949e; } footer b { color: #c9d1d9; font-weight: 500; }
+  footer .bad b { color: #f85149; } footer .ok b { color: #3fb950; }
+  #log { flex-basis: 100%; color: #8b949e; min-height: 1.4em; }
+</style>
+<header>
+  <button id="duplicates" title="Send the last tick 100 more times">100 duplicates</button>
+  <button id="late" title="Send a tick for a candle 10 minutes ago">Out-of-order tick</button>
+  <button id="ancient" title="Send a tick older than the kept window">Too-old tick</button>
+  <button id="gap" title="The feed says nothing for 5 minutes">5 min gap</button>
+  <button id="reconnect" title="Drop the feed for 3 minutes, then refetch history since the last candle and merge it">Reconnect</button>
+  <button id="burst" title="100,000 ticks in one call stack">Burst 100k</button>
+  <select id="tf" aria-label="Timeframe"></select>
+  <button id="pause">Pause feed</button>
+  <button id="destroy" title="destroy() and check that nothing is left registered">destroy()</button>
+  <button id="create">Create again</button>
+</header>
+<div id="chart"></div>
+<footer id="hud"></footer>
+
+<script>
+  // Count what is registered with the browser. Wrapped before the library loads,
+  // so everything the chart registers is seen.
+  const live = { listeners: 0, frames: new Set(), timers: new Set(), observers: 0 };
+  let tracking = false; // only count what happens while the chart is being created or used
+  const add = EventTarget.prototype.addEventListener;
+  const remove = EventTarget.prototype.removeEventListener;
+  const tracked = new Map(); // target -> Set of "type|listener id"
+  const ids = new WeakMap(); let nextId = 0;
+  const keyOf = (type, fn) => { if (!ids.has(fn)) ids.set(fn, ++nextId); return type + '|' + ids.get(fn); };
+  EventTarget.prototype.addEventListener = function (type, fn, opts) {
+    if (tracking && fn) { const set = tracked.get(this) ?? tracked.set(this, new Set()).get(this); const k = keyOf(type, fn); if (!set.has(k)) { set.add(k); live.listeners++; } }
+    return add.call(this, type, fn, opts);
+  };
+  EventTarget.prototype.removeEventListener = function (type, fn, opts) {
+    const set = tracked.get(this);
+    if (set && fn && set.delete(keyOf(type, fn))) live.listeners--;
+    return remove.call(this, type, fn, opts);
+  };
+  const raf = window.requestAnimationFrame, caf = window.cancelAnimationFrame;
+  window.requestAnimationFrame = (fn) => { const id = raf((t) => { live.frames.delete(id); fn(t); }); if (tracking) live.frames.add(id); return id; };
+  window.cancelAnimationFrame = (id) => { live.frames.delete(id); caf(id); };
+  const st = window.setTimeout, ct = window.clearTimeout;
+  window.setTimeout = (fn, ms, ...a) => { const id = st(() => { live.timers.delete(id); fn(...a); }, ms); if (tracking) live.timers.add(id); return id; };
+  window.clearTimeout = (id) => { live.timers.delete(id); ct(id); };
+  const RO = window.ResizeObserver;
+  window.ResizeObserver = class extends RO {
+    constructor(fn) { super(fn); this.counted = tracking; if (tracking) live.observers++; }
+    disconnect() { if (this.counted) { this.counted = false; live.observers--; } super.disconnect(); }
+  };
+</script>
+<script src="../tdcharts.js"></script>
+<script>
+  const $ = (id) => document.getElementById(id);
+  const say = (text) => { $('log').textContent = text; };
+
+  // ---- the scripted feed: a random walk on a clock that runs 20x real time ----
+  let clock = Math.floor(Date.now() / 60000) * 60;   // feed time, UNIX seconds
+  let price = 100;
+  let lastTick = null;
+  let paused = false;
+  const truth = new Map();                           // what a server would hold: minute -> candle
+  function nextTick() {
+    clock += 5;
+    price = Math.max(1, price + (Math.random() - 0.5) * 0.25);
+    const tick = { time: clock, price: Math.round(price * 100) / 100 };
+    const minute = Math.floor(tick.time / 60) * 60;
+    const c = truth.get(minute);
+    if (!c) truth.set(minute, { time: minute, open: tick.price, high: tick.price, low: tick.price, close: tick.price });
+    else { c.high = Math.max(c.high, tick.price); c.low = Math.min(c.low, tick.price); c.close = tick.price; }
+    return (lastTick = tick);
+  }
+  // History the way a server sends it: candles of `seconds` built from the 1min truth.
+  function historyFor(seconds, since = -Infinity) {
+    const out = new Map();
+    for (const c of truth.values()) {
+      const t = Math.floor(c.time / seconds) * seconds;
+      if (t < since) continue;
+      const b = out.get(t);
+      if (!b) out.set(t, { ...c, time: t });
+      else { b.high = Math.max(b.high, c.high); b.low = Math.min(b.low, c.low); b.close = c.close; }
+    }
+    return [...out.values()];
+  }
+  for (let i = 0; i < 12 * 60 * 24; i++) nextTick(); // one day of history before the page opens... in feed time
+  let chart = null;
+  const results = {};                                // counted from the `update` event
+  let sent = 0;
+
+  function create() {
+    if (chart) return say('The chart already exists.');
+    tracking = true;
+    chart = TDCharts.createChart($('chart'), { timeframe: $('tf').value || '1m', maxCandles: 1440 });
+    chart.setSeries('price', { type: 'candles', label: 'SCRIPTED' });
+    chart.on('update', (e) => { results[e.result] = (results[e.result] ?? 0) + 1; });
+    chart.on('timeframe', (e) => chart.setHistory('price', historyFor(e.interval)));
+    chart.setHistory('price', historyFor(TDCharts.TIMEFRAMES[chart.getState().timeframe]));
+    say('Chart created. The feed sends one tick every 250 ms; each tick is 5 s of feed time.');
+  }
+  const send = (tick) => { if (chart) { sent++; return chart.update('price', tick); } };
+
+  $('tf').innerHTML = Object.keys(TDCharts.TIMEFRAMES).map((tf) => `<option>${tf}</option>`).join('');
+  $('tf').onchange = () => chart?.setTimeframe($('tf').value);
+  setInterval(() => { if (!paused && chart) send(nextTick()); }, 250);
+
+  // ---- one button per failure ----
+  $('duplicates').onclick = () => {
+    if (!chart || !lastTick) return;
+    const before = chart.getState().series.price;
+    for (let i = 0; i < 100; i++) send({ ...lastTick });
+    const after = chart.getState().series.price;
+    say(`Sent the last tick 100 more times: duplicates +${after.counters.duplicate - before.counters.duplicate}, candles +${after.candles - before.candles}.`);
+  };
+  $('late').onclick = () => {
+    if (!chart) return;
+    const tick = { time: clock - 600, price: Math.round(price * 1.004 * 100) / 100 };
+    const before = chart.getState().series.price.last;
+    const result = send(tick);
+    const after = chart.getState().series.price.last;
+    say(`Tick for 10 minutes ago at ${tick.price}: "${result}". That candle's high widened; the last candle is ${JSON.stringify(before) === JSON.stringify(after) ? 'unchanged' : 'CHANGED'}.`);
+  };
+  $('ancient').onclick = () => {
+    if (!chart) return;
+    say(`Tick from 30 days ago, older than the 1,440 candles kept: "${send({ time: clock - 30 * 86400, price })}".`);
+  };
+  $('gap').onclick = () => {
+    clock = Math.floor(clock / 60) * 60 + 6 * 60 - 5; // the next tick opens the minute after 5 silent ones
+    say('The feed skipped 5 minutes. Those minutes keep their slots: look for the shaded band, and "missing intervals" below.');
+  };
+  $('reconnect').onclick = () => {
+    if (!chart || paused) return;
+    paused = true;
+    const view = JSON.stringify(chart.getState().visibleRange);
+    const candles = chart.getState().series.price.candles;
+    const since = chart.getState().series.price.last.time;
+    for (let i = 0; i < 36; i++) nextTick();         // 3 minutes the chart never hears about
+    say('Feed dropped. The market moved on for 3 minutes without us...');
+    setTimeout(() => {
+      if (!chart) return;
+      const { timeframe, interval } = chart.getState();
+      chart.setHistory('price', historyFor(interval, since), { timeframe, merge: true });
+      if (interval !== 60) chart.setHistory('price', historyFor(60, since), { timeframe: '1m', merge: true });
+      const s = chart.getState();
+      const following = s.following;
+      say(`Reconnected: refetched from the last candle and merged. Candles ${candles} -> ${s.series.price.candles}, missing intervals ${s.series.price.gaps.count}. ` +
+        (following ? 'The view was on the live edge, so it followed.' : `View ${JSON.stringify(s.visibleRange) === view ? 'did not move' : 'MOVED'}.`));
+      paused = false;
+    }, 1500);
+  };
+  $('burst').onclick = () => {
+    if (!chart) return;
+    const t0 = performance.now();
+    for (let i = 0; i < 100000; i++) send(nextTick());
+    const ms = performance.now() - t0;
+    requestAnimationFrame(() => say(`100,000 ticks applied in ${ms.toFixed(0)} ms (${Math.round(100000 / ms * 1000).toLocaleString()} per second), one frame drawn. Candles kept: ${chart.getState().series.price.candles} of at most 1,440.`));
+  };
+  $('pause').onclick = () => { paused = !paused; $('pause').textContent = paused ? 'Resume feed' : 'Pause feed'; };
+  $('destroy').onclick = () => {
+    if (!chart) return;
+    chart.destroy();
+    chart = null;
+    tracking = false;
+    const left = live.listeners + live.frames.size + live.timers.size + live.observers;
+    say(`destroy(): ${live.listeners} listeners, ${live.frames.size} animation frames, ${live.timers.size} timers, ${live.observers} observers, ${$('chart').childElementCount} DOM nodes left. ${left === 0 ? 'Clean.' : 'LEAK.'}`);
+  };
+  $('create').onclick = create;
+
+  // ---- visible counters ----
+  setInterval(() => {
+    const s = chart?.getState();
+    const p = s?.series.price;
+    const c = p?.counters ?? {};
+    const cell = (label, value, cls = '') => `<span class="${cls}">${label} <b>${value ?? 0}</b></span>`;
+    const registered = live.listeners + live.frames.size + live.timers.size + live.observers;
+    $('hud').innerHTML = [
+      cell('sent', sent.toLocaleString()), cell('appended', c.appended), cell('updated', c.updated), cell('merged', c.merged), cell('inserted', c.inserted),
+      cell('duplicates', c.duplicate), cell('dropped', c.dropped), cell('invalid', c.invalid),
+      cell('candles', p?.candles), cell('missing intervals', p?.gaps.count), cell('following', s ? s.following : '-'),
+      cell('listeners', live.listeners), cell('observers', live.observers), cell('pending timers', live.timers.size),
+      cell('chart', chart ? 'alive' : 'destroyed', chart ? '' : registered ? 'bad' : 'ok'),
+      '<div id="log">' + $('log')?.textContent + '</div>',
+    ].join('');
+  }, 250);
+  $('hud').innerHTML = '<div id="log"></div>';
+  create();
+</script>

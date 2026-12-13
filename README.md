@@ -41,6 +41,13 @@ double click for the newest candle; on touch, one finger pans, two pinch, a long
 press shows the crosshair. Keys when the chart has focus: arrows pan and zoom,
 `End` goes to the newest candle, `1`-`6` pick the timeframe.
 
+Examples, all served by the demo server under `/examples/`:
+
+- [harness.html](examples/harness.html): a scripted feed with one button per failure (duplicates, out-of-order tick, too-old tick, gap, reconnect, 100,000-tick burst, destroy) and live counters.
+- [vanilla.html](examples/vanilla.html): one script tag, no build step.
+- [embed.html](examples/embed.html): two charts inside an ordinary page, one fluid, one fixed size.
+- [typescript.ts](examples/typescript.ts): typed use with the feed adapter and the headless chart; checked by `npm run typecheck`.
+
 `connectFeed(chart, options)` (optional, `lib/feed/`) connects a WebSocket with
 reconnect, backoff and jitter, and refetches history after a reconnect.
 

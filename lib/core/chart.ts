@@ -58,6 +58,7 @@ export class ChartCore {
   // merge: true keeps what is there and applies the update rules to each candle,
   // which is what a refetch after a reconnect needs. The view never moves.
   setHistory(id: string, candles: readonly Candle[], opts: { timeframe?: string; merge?: boolean } = {}): boolean {
+    if (this.#destroyed) return false; // a late fetch or socket message after destroy() is not an error
     const s = this.#need(id);
     const interval = opts.timeframe ? intervalOf(opts.timeframe) : this.#view.interval;
     const ok = this.#follow(() => s.setHistory(candles, interval, opts.merge ?? false));
@@ -68,6 +69,7 @@ export class ChartCore {
 
   // One live tick, or one candle at the base interval.
   update(id: string, u: Update): UpdateResult {
+    if (this.#destroyed) return 'dropped';
     const s = this.#need(id);
     const result = this.#follow(() => s.update(u));
     this.#emit('update', { id, result });

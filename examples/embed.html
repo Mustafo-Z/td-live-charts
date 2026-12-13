@@ -1,0 +1,42 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>td-live-charts: embedded in a page</title>
+<!-- Two independent charts inside ordinary page content: one fills a fluid
+     card, one has a fixed size. Each can be destroyed without touching the other. -->
+<style>
+  body { font: 15px/1.6 system-ui, sans-serif; max-width: 760px; margin: 0 auto; padding: 24px 16px; color: #1c2430; }
+  .card { border: 1px solid #d8dee6; border-radius: 10px; overflow: hidden; margin: 16px 0; }
+  .fluid { height: 320px; }
+  button { font: inherit; padding: 4px 10px; }
+</style>
+<h1>Quarterly note</h1>
+<p>Text above the chart. The chart below fills its card and follows the card when the window is resized. Scroll the page with the wheel outside the chart; inside it, the wheel zooms.</p>
+<div class="card fluid" id="a"></div>
+<p>A second chart, line type, light theme, fixed at 360 x 180 pixels with <code>resize(360, 180)</code>.
+  <button id="kill">destroy()</button> removes it and everything it registered.</p>
+<div class="card" id="b" style="width:360px"></div>
+<p>Text below the charts.</p>
+<script src="../tdcharts.js"></script>
+<script>
+  function series(n, start, step) {
+    let price = start;
+    let time = Math.floor(Date.now() / 86400000) * 86400 - n * step;
+    return Array.from({ length: n }, () => {
+      const open = price;
+      price *= 1 + (Math.random() - 0.48) * 0.02;
+      time += step;
+      return { time, open, high: Math.max(open, price) * 1.004, low: Math.min(open, price) * 0.996, close: price };
+    });
+  }
+  const a = TDCharts.createChart(document.getElementById('a'), { timeframe: '1D' });
+  a.setSeries('price', { type: 'candles', label: 'Daily' });
+  a.setHistory('price', series(250, 40, 86400));
+
+  const light = { background: '#ffffff', grid: '#eef1f5', axis: '#9aa4b2', text: '#5b6675', line: '#2469f0', crosshair: '#5b6675', gap: '#f4f6f9' };
+  const b = TDCharts.createChart(document.getElementById('b'), { timeframe: '1h', theme: light });
+  b.setSeries('price', { type: 'line', label: 'Hourly' });
+  b.setHistory('price', series(200, 1.08, 3600));
+  b.resize(360, 180);
+  document.getElementById('kill').onclick = () => b.destroy();
+</script>
