@@ -4,7 +4,7 @@
 import { priceAtY } from './pricescale.ts';
 import { Scene, buildScene, latestButton, type SceneInput, type SceneSeries } from './scene.ts';
 import { Series } from './series.ts';
-import { clampView, pan, retime, slotAtX, zoomAt, type TimeView } from './timescale.ts';
+import { clampView, pan, retime, slotAtX, zoomAt, MAX_SPACING, MIN_SPACING, type TimeView } from './timescale.ts';
 import { DEFAULT_THEME, TIMEFRAMES, type Candle, type ChartEvents, type ChartOptions, type ChartState, type Integrity, type Revision, type SeriesOptions, type Theme, type Timers, type Update, type UpdateResult, type XrayState } from './types.ts';
 import { SeriesStore } from './store.ts';
 import { MINUTE, detailRange, unwarpX, xrayStats, xrayWarp } from './xray.ts';
@@ -196,6 +196,14 @@ export class ChartCore {
   zoomBy(factor: number, anchorX = this.#plotWidth()): void {
     const following = this.#following();
     this.#notice = null;
+    // Zooming out stops where every loaded candle, plus the room kept after the
+    // newest, fills the plot: past that the view would be wider than the data.
+    if (factor < 1) {
+      const span = this.#endSlot() - this.#firstSlot() + RIGHT_PAD;
+      const fit = span > 0 && this.#width ? Math.min(MAX_SPACING, Math.max(MIN_SPACING, this.#plotWidth() / span)) : MIN_SPACING;
+      const spacing = this.#view.spacing;
+      factor = Math.max(factor, Math.min(spacing, fit) / spacing);
+    }
     zoomAt(this.#view, this.#plotWidth(), anchorX, factor);
     // Zooming while on the live edge keeps the newest candle where it is.
     if (following && anchorX >= this.#plotWidth()) this.#view.right = this.#endSlot() + RIGHT_PAD;
@@ -553,7 +561,7 @@ export class ChartCore {
   #clamp(): void {
     if (!this.#width) return; // not sized yet: nothing to clamp against
     const first = this.#firstSlot();
-    if (first < Infinity) clampView(this.#view, this.#plotWidth(), first, this.#endSlot());
+    if (first < Infinity) clampView(this.#view, this.#plotWidth(), first, this.#endSlot(), RIGHT_PAD);
   }
 
   #rangeChanged(): void {

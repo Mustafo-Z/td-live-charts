@@ -41,12 +41,27 @@ test('time scale: changing the interval keeps the time under the cursor', () => 
   near(timeAtX(v, 800, 400), before);
 });
 
-test('time scale: clamp keeps data on screen', () => {
+test('time scale: clamp keeps data on screen, with at most a quarter of the plot empty on either side', () => {
+  // 100 slots across the plot, 400 slots of data (100 to 500).
   const v = { interval: 60, right: 5000, spacing: 8 };
-  clampView(v, 800, 100, 200);
-  assert.equal(v.right, 200 - 3 + 100);
+  clampView(v, 800, 100, 500);
+  assert.equal(v.right, 500 + 25, 'a quarter of the plot after the newest candle');
   v.right = -50;
-  clampView(v, 800, 100, 200);
+  clampView(v, 800, 100, 500);
+  assert.equal(v.right, 100 + 75, 'a quarter of the plot before the first candle');
+  v.right = 300;
+  clampView(v, 800, 100, 500);
+  assert.equal(v.right, 300, 'inside the limits nothing moves');
+  // The room kept after the newest candle is allowed even when it is more than a quarter.
+  v.right = 5000;
+  clampView(v, 800, 100, 500, 40);
+  assert.equal(v.right, 540);
+  // Too few candles for both limits (20 slots of data, 100 across): 3 slots stay on screen.
+  v.right = 5000;
+  clampView(v, 800, 100, 120);
+  assert.equal(v.right, 120 - 3 + 100);
+  v.right = -50;
+  clampView(v, 800, 100, 120);
   assert.equal(v.right, 103);
 });
 

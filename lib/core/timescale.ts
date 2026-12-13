@@ -47,11 +47,20 @@ export function retime(v: TimeView, plotWidth: number, x: number, interval: numb
   v.right = time / interval + (plotWidth - x) / v.spacing;
 }
 
-// Keep at least `keep` slots of data on screen.
-export function clampView(v: TimeView, plotWidth: number, firstSlot: number, endSlot: number, keep = 3): void {
-  const lo = firstSlot + keep;
-  const hi = endSlot - keep + plotWidth / v.spacing;
-  if (hi < lo) return;
+// Keeps the candles on screen. Empty space before the first candle, or after
+// the newest one, is at most `empty` of the plot (and never less than `pad`
+// slots after the newest, which is where the live edge sits). When the candles
+// are too few for both limits to hold at this spacing, the weaker rule applies:
+// at least `keep` slots of data stay on screen.
+export function clampView(v: TimeView, plotWidth: number, firstSlot: number, endSlot: number, pad = 0, empty = 0.25, keep = 3): void {
+  const slots = plotWidth / v.spacing;
+  let lo = firstSlot + (1 - empty) * slots;
+  let hi = endSlot + Math.max(pad, empty * slots);
+  if (hi < lo) {
+    lo = firstSlot + keep;
+    hi = endSlot - keep + slots;
+    if (hi < lo) return;
+  }
   v.right = Math.min(hi, Math.max(lo, v.right));
 }
 

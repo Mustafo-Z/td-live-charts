@@ -121,3 +121,49 @@ test('events can be removed, and destroy removes the rest', () => {
   core.destroy();
   assert.equal(destroyed, 1);
 });
+
+// How much of the plot the loaded candles cover, 0 to 1.
+function covered(core: ChartCore, n: number): number {
+  const s = core.getState();
+  const plot = core.buildScene(800, 400).plotWidth;
+  const perPx = (s.visibleRange!.to - s.visibleRange!.from) / plot; // seconds per pixel
+  const from = Math.max(s.visibleRange!.from, T);
+  const to = Math.min(s.visibleRange!.to, T + n * 60);
+  return Math.max(0, to - from) / perPx / plot;
+}
+
+for (const n of [120, 1440]) {
+  for (const [edge, x] of [['left', 0], ['right', 1e9]] as const) {
+    test(`zooming out 40 times at the ${edge} edge with ${n} candles never leaves more than a quarter of the plot empty`, () => {
+      const { core } = chart(n);
+      const anchor = Math.min(x, core.buildScene(800, 400).plotWidth);
+      for (let i = 0; i < 40; i++) {
+        core.zoomBy(0.8, anchor);
+        const c = covered(core, n);
+        assert.ok(c >= 0.75 - 1e-9, `after zoom ${i + 1}: candles cover ${(c * 100).toFixed(1)}% of the plot`);
+      }
+      // The bars never get thinner than the floor.
+      const s = core.getState();
+      // Anchored at the right edge the newest candle stays put, so the view ends on all of them.
+      if (edge === 'right') {
+        assert.ok(s.visibleRange!.from <= T && s.visibleRange!.to >= T + n * 60, 'all candles visible');
+        assert.ok(covered(core, n) > 0.95, 'and they fill the plot');
+      }
+      assert.ok(s.barSpacing >= 0.5);
+    });
+  }
+}
+
+test('zoom out away from both edges, pan to either end: the empty part stays within a quarter', () => {
+  const { core } = chart(1440);
+  for (let i = 0; i < 6; i++) core.zoomBy(0.8, 300);
+  core.panBy(1e7); // as far back as it goes
+  assert.ok(covered(core, 1440) >= 0.75 - 1e-9);
+  assert.ok(core.getState().visibleRange!.from < T, 'some room before the first candle is allowed');
+  core.panBy(-1e7); // and as far forward
+  assert.ok(covered(core, 1440) >= 0.75 - 1e-9);
+  // Zooming in is never held back by the floor.
+  const before = core.getState().barSpacing;
+  core.zoomBy(1.25, 300);
+  near(core.getState().barSpacing, before * 1.25);
+});
