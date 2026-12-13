@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Live charts on Twelve Data</title>
+  <link rel="service-desc" type="application/json" href="/openapi.json">
+  <link rel="describedby" type="text/plain" href="/llms.txt">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <select id="symbol" aria-label="Symbol"></select>
+    <nav id="tf" aria-label="Timeframe">
+      <button data-i="1min" class="on">1m</button><button data-i="5min">5m</button><button data-i="15min">15m</button><button data-i="1h">1h</button><button data-i="1day">1D</button>
+    </nav>
+    <span id="feed" class="pill down">connecting</span>
+    <span id="legend"></span>
+    <a class="api" href="/api" target="_blank">API</a>
+  </header>
+  <main id="chart"></main>
+  <footer id="hud">
+    <span>fps <b id="fps">-</b></span>
+    <span>server ticks/s <b id="tps">-</b></span>
+    <span>updates/s <b id="ups">-</b></span>
+    <span>tick&rarr;paint p50 <b id="p50">-</b> p95 <b id="p95">-</b></span>
+    <span>clients <b id="clients">-</b></span>
+  </footer>
+  <script type="module" src="/main.ts"></script>
+</body>
+</html>

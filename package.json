@@ -1,0 +1,27 @@
+{
+  "name": "td-live-charts",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Live candle charts on the Twelve Data feed",
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "start": "tsx src/server.ts",
+    "build": "vite build",
+    "dev": "FEED=sim tsx watch src/server.ts",
+    "dev:web": "vite",
+    "test": "tsx --test test/*.test.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "lightweight-charts": "5.4.0",
+    "tsx": "4.23.16",
+    "vite": "8.4.2",
+    "ws": "8.23.2"
+  },
+  "devDependencies": {
+    "@types/node": "^22",
+    "@types/ws": "^8",
+    "typescript": "7.0.2"
+  }
+}

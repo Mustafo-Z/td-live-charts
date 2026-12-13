@@ -1,0 +1,143 @@
+// Wiring: feed -> candle store -> hub -> browsers, plus the REST API and the web app.
+import http from 'node:http';
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
+import { WebSocketServer } from 'ws';
+import { makeApi } from './api/api.ts';
+import { CandleStore, INTERVALS } from './candles/store.ts';
+import { ReplayFeed } from './feed/replay.ts';
+import { RestClient } from './feed/rest.ts';
+import { SimFeed } from './feed/sim.ts';
+import { TwelveDataFeed } from './feed/twelvedata.ts';
+import { Hub } from './stream/hub.ts';
+import type { Feed, FeedMode, FeedStatus, Tick } from './types.ts';
+
+try { process.loadEnvFile('.env'); } catch {}
+const env = process.env;
+
+const PORT = Number(env.PORT || 5197);
+const KEY = env.TWELVE_DATA_API_KEY || '';
+const SYMBOLS = (env.SYMBOLS || 'BTC/USD').split(',').map((s) => s.trim()).filter(Boolean);
+// Live unless FEED says otherwise: replay and sim never start on their own.
+const MODE = (env.FEED || 'live') as FeedMode;
+if (!['live', 'replay', 'sim'].includes(MODE)) throw new Error(`FEED="${MODE}" is not valid; use live, replay or sim`);
+
+const store = new CandleStore();
+const hub = new Hub();
+const rest = new RestClient({ apiKey: KEY, creditsPerMin: Number(env.CREDITS_PER_MIN || 8) });
+const feed: Feed =
+  MODE === 'live' ? new TwelveDataFeed({ apiKey: KEY, symbols: SYMBOLS, record: env.RECORD === '1' })
+  : MODE === 'replay' ? new ReplayFeed({ file: env.REPLAY_FILE || 'data/ticks-2026-12-12.jsonl', symbols: SYMBOLS })
+  : new SimFeed({ symbols: SYMBOLS });
+
+let status: FeedStatus = { state: feed.state, detail: '' };
+const recent: number[] = []; // receive times of the last 10 s of ticks
+
+function onTick(tick: Tick): void {
+  hub.onTick(tick, store.applyTick(tick));
+  recent.push(tick.rt);
+}
+
+// Many ticks at once: 2,000 per turn of the event loop, so clients keep getting
+// frames. (One synchronous loop over 100k ticks froze every client for 1.3 s.)
+function ingest(ticks: Tick[]): Promise<void> {
+  return new Promise((resolve) => {
+    let i = 0;
+    const chunk = () => {
+      const end = Math.min(ticks.length, i + 2000);
+      for (; i < end; i++) store.applyTick(ticks[i]);
+      if (i < ticks.length) setImmediate(chunk);
+      else resolve();
+    };
+    chunk();
+  });
+}
+
+function ticksPerSec(): number {
+  const cutoff = Date.now() - 10_000;
+  while (recent.length && recent[0] < cutoff) recent.shift();
+  return recent.length / 10;
+}
+
+function health() {
+  const { ticks, late, tooOld, repeats } = store.stats;
+  return {
+    ok: true,
+    feed: { mode: MODE, ...status, symbols: SYMBOLS },
+    ticks_per_sec: ticksPerSec(),
+    clients: hub.clients.size,
+    uptime_s: Math.round(process.uptime()),
+    tick_timestamp_resolution: store.timestampResolution(),
+    ticks_total: ticks,
+    late_ticks: late,
+    too_old_ticks: tooOld,
+    repeated_ticks: repeats,
+    ws_frames_sent: hub.sent,
+    ws_frames_skipped_slow_client: hub.skipped,
+    rest_calls: rest.calls,
+    rest_rate_limited: rest.rateLimited,
+  };
+}
+
+const statusMessage = () => ({ type: 'status', mode: MODE, state: status.state, tps: ticksPerSec(), clients: hub.clients.size });
+
+feed.on('tick', onTick);
+feed.on('status', (s: FeedStatus) => {
+  status = s;
+  console.log(`[feed] ${s.state} ${s.detail}`);
+  hub.broadcast(statusMessage());
+});
+
+// REST history, once at boot, 1min first because it is the default view.
+async function backfill(): Promise<void> {
+  for (const interval of Object.keys(INTERVALS)) {
+    for (const symbol of SYMBOLS) {
+      try {
+        const bars = await rest.timeSeries(symbol, interval, interval === '1min' ? 1000 : 500);
+        store.mergeHistory(symbol, interval, bars);
+        console.log(`[backfill] ${symbol} ${interval}: ${bars.length} candles`);
+      } catch (e) {
+        console.log(`[backfill] ${symbol} ${interval} failed: ${(e as Error).message.slice(0, 120)}`);
+      }
+    }
+  }
+}
+
+const api = makeApi({ store, symbols: SYMBOLS, health });
+const DIST = path.resolve('dist');
+const TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml' };
+
+const server = http.createServer(async (req, res) => {
+  const url = new URL(req.url ?? '/', 'http://localhost');
+  try {
+    if (api(req, res, url)) return;
+    const file = path.join(DIST, url.pathname === '/' ? 'index.html' : url.pathname);
+    if (!file.startsWith(DIST)) throw new Error('outside dist');
+    const body = await readFile(file);
+    // Vite puts a content hash in asset names, so they can be cached for good.
+    const cache = url.pathname.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache';
+    res.writeHead(200, { 'content-type': TYPES[path.extname(file)] ?? 'application/octet-stream', 'cache-control': cache });
+    res.end(body);
+  } catch {
+    res.writeHead(404, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ error: { code: 'not_found', message: `nothing at ${url.pathname}`, fix: 'open / for the chart or GET /api for the endpoint list' } }));
+  }
+});
+
+const wss = new WebSocketServer({ server, path: '/ws' });
+wss.on('connection', (ws) => {
+  hub.add(ws);
+  ws.send(JSON.stringify(statusMessage()));
+});
+setInterval(() => hub.broadcast(statusMessage()), 1000);
+
+server.listen(PORT, async () => {
+  console.log(`[server] http://localhost:${PORT} feed=${MODE} symbols=${SYMBOLS.join(',')}`);
+  if (MODE === 'live') {
+    feed.start();
+    if (KEY) backfill();
+  } else {
+    await ingest(feed.history!());
+    feed.start();
+  }
+});

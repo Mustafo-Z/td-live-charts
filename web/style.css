@@ -1,0 +1,17 @@
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: #0b0e14; color: #c9d1d9; font: 13px/1.4 -apple-system, BlinkMacSystemFont, "Inter", sans-serif; }
+body { display: grid; grid-template-rows: auto 1fr auto; }
+header { display: flex; gap: 12px; align-items: center; padding: 8px 12px; border-bottom: 1px solid #1f2633; flex-wrap: wrap; }
+select, button { background: #131a24; color: #c9d1d9; border: 1px solid #263042; border-radius: 6px; padding: 4px 8px; font: inherit; cursor: pointer; }
+#tf { display: flex; gap: 2px; }
+#tf button.on { background: #2469f0; border-color: #2469f0; color: #fff; }
+.pill { padding: 2px 8px; border-radius: 999px; font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; }
+.pill.live { background: #12391f; color: #3fb950; }
+.pill.sim, .pill.replay { background: #3a2a07; color: #e3b341; }
+.pill.down { background: #3d1418; color: #f85149; }
+#legend { font-variant-numeric: tabular-nums; color: #8b949e; }
+#legend b { color: #c9d1d9; font-weight: 500; }
+.api { margin-left: auto; color: #58a6ff; text-decoration: none; }
+#chart { min-height: 0; }
+#hud { display: flex; gap: 16px; flex-wrap: wrap; padding: 6px 12px; border-top: 1px solid #1f2633; font-size: 12px; color: #8b949e; font-variant-numeric: tabular-nums; }
+#hud b { color: #c9d1d9; font-weight: 500; }
