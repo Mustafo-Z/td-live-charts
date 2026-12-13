@@ -6,6 +6,8 @@ import { connectFeed, type Feed } from '../lib/feed/index.ts';
 const SERVER_INTERVAL: Record<string, string> = { '1m': '1min', '5m': '5min', '15m': '15min', '1h': '1h', '4h': '4h', '1D': '1day' };
 const $ = (id: string) => document.getElementById(id)!;
 
+const DEBUG = new URLSearchParams(location.search).has('debug');
+
 let chart: Chart | undefined;
 let feed: Feed | undefined;
 let timeframe = '1m';
@@ -19,6 +21,7 @@ function open(symbol: string): void {
   chart?.destroy();
   chart = createChart($('chart'), { timeframe });
   chart.setSeries('price', { type: 'candles', label: symbol });
+  if (DEBUG) (window as any).__chart = chart; // ?debug=1 only: lets a test script read getState()
   chart.on('timeframe', (e) => { timeframe = e.timeframe; showTimeframe(); });
   feed = connectFeed(chart, {
     url: `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`,

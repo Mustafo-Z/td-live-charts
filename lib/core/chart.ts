@@ -25,6 +25,7 @@ export class ChartCore {
   #width = 0;
   #height = 0;
   #crosshair: { x: number; y: number } | null = null;
+  #lastX: number | null = null; // where the pointer last was; outlives the crosshair
   #invalidate: () => void;
   #destroyed = false;
 
@@ -60,6 +61,7 @@ export class ChartCore {
     const s = this.#need(id);
     const interval = opts.timeframe ? intervalOf(opts.timeframe) : this.#view.interval;
     const ok = this.#follow(() => s.setHistory(candles, interval, opts.merge ?? false));
+    if (ok && !opts.merge && interval === this.#view.interval) this.#clamp(); // keep some of the new history on screen
     this.#invalidate();
     return ok;
   }
@@ -75,17 +77,19 @@ export class ChartCore {
 
   // ---- view ----
 
-  // Keeps the time at anchorX (default: the crosshair, else the right edge) in place.
+  // Keeps the time at anchorX in place. Default: where the pointer last was on
+  // the chart, else the right edge. On the live edge the view stays on it.
   setTimeframe(timeframe: string, anchorX?: number): void {
     const interval = intervalOf(timeframe);
     if (timeframe === this.#timeframe) return;
     const following = this.#following();
-    const x = anchorX ?? this.#crosshair?.x ?? this.#plotWidth();
+    const x = anchorX ?? this.#lastX ?? this.#plotWidth();
     this.#timeframe = timeframe;
     for (const s of this.#series.values()) s.setTimeframe(interval);
     retime(this.#view, this.#plotWidth(), x, interval);
+    // No clamp here: the new timeframe's history has not arrived yet, and
+    // clamping to the few candles held would lose the anchored time.
     if (following) this.#view.right = this.#endSlot() + RIGHT_PAD;
-    this.#clamp();
     this.#emit('timeframe', { timeframe, interval });
     this.#rangeChanged();
   }
@@ -119,6 +123,7 @@ export class ChartCore {
 
   setCrosshair(x: number, y: number): void {
     this.#crosshair = { x, y };
+    this.#lastX = Math.min(x, this.#plotWidth());
     this.#emit('crosshair', this.#crosshairInfo());
     this.#invalidate();
   }
@@ -236,6 +241,7 @@ export class ChartCore {
   }
 
   #clamp(): void {
+    if (!this.#width) return; // not sized yet: nothing to clamp against
     const first = this.#firstSlot();
     if (first < Infinity) clampView(this.#view, this.#plotWidth(), first, this.#endSlot());
   }

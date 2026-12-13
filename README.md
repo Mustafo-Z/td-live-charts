@@ -36,6 +36,11 @@ The task brief is in [BRIEF.md](BRIEF.md), every design choice in
 | `getState()` | Frozen snapshot: timeframe, visible range, crosshair, counters, gaps. |
 | `destroy()` | Removes the canvas and every listener, observer, frame and timer. |
 
+Input, built in: drag to pan, wheel to zoom at the cursor (shift + wheel pans),
+double click for the newest candle; on touch, one finger pans, two pinch, a long
+press shows the crosshair. Keys when the chart has focus: arrows pan and zoom,
+`End` goes to the newest candle, `1`-`6` pick the timeframe.
+
 `connectFeed(chart, options)` (optional, `lib/feed/`) connects a WebSocket with
 reconnect, backoff and jitter, and refetches history after a reconnect.
 

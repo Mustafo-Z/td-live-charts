@@ -41,3 +41,21 @@ export class SimFeed extends EventEmitter implements Feed {
 function gauss(): number {
   return Math.sqrt(-2 * Math.log(1 - Math.random())) * Math.cos(2 * Math.PI * Math.random());
 }
+
+// Made-up older candles for replay and sim, so every timeframe has history to
+// pan through in development. A random walk backwards from the first real candle.
+export function syntheticBars(first: { time: number; open: number }, seconds: number, count: number): Array<{ time: number; open: number; high: number; low: number; close: number }> {
+  const out = [];
+  let close = first.open;
+  const vol = 0.0002 * Math.sqrt(seconds / 5);
+  for (let i = 1; i <= count; i++) {
+    const open = close * (1 + gauss() * vol);
+    const high = Math.max(open, close) * (1 + Math.abs(gauss()) * vol * 0.5);
+    const low = Math.min(open, close) * (1 - Math.abs(gauss()) * vol * 0.5);
+    out.push({ time: first.time - i * seconds, open: round(open), high: round(high), low: round(low), close: round(close) });
+    close = open;
+  }
+  return out.reverse();
+}
+
+const round = (p: number) => Math.round(p * 100) / 100;

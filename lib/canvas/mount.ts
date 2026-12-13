@@ -2,6 +2,7 @@
 // next animation frame after the core says something changed, and idle otherwise.
 import type { ChartCore } from '../core/chart.ts';
 import { Disposables } from './disposables.ts';
+import { attachInput } from './input.ts';
 import { paint } from './paint.ts';
 
 export interface Mounted {
@@ -16,7 +17,7 @@ export function mount(container: HTMLElement, core: ChartCore, font: string): Mo
   canvas.style.cssText = 'display:block;width:100%;height:100%;touch-action:none;user-select:none;-webkit-user-select:none;outline:none';
   canvas.tabIndex = 0;
   canvas.setAttribute('role', 'img');
-  canvas.setAttribute('aria-label', 'Price chart');
+  canvas.setAttribute('aria-label', 'Price chart. Arrow keys pan and zoom, End returns to the newest candle.');
   container.appendChild(canvas);
   d.add(() => canvas.remove());
   const ctx = canvas.getContext('2d', { alpha: false })!;
@@ -62,6 +63,7 @@ export function mount(container: HTMLElement, core: ChartCore, font: string): Mo
   d.add(() => observer.disconnect());
   d.listen(window, 'resize', () => resize()); // also fires when devicePixelRatio changes (browser zoom)
   resize();
+  attachInput(canvas, core, d);
 
   return { invalidate, resize, disposables: d };
 }

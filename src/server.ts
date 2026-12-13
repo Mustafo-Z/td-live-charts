@@ -8,7 +8,7 @@ import { makeApi } from './api/api.ts';
 import { CandleStore, INTERVALS } from './candles/store.ts';
 import { ReplayFeed } from './feed/replay.ts';
 import { RestClient } from './feed/rest.ts';
-import { SimFeed } from './feed/sim.ts';
+import { SimFeed, syntheticBars } from './feed/sim.ts';
 import { TwelveDataFeed } from './feed/twelvedata.ts';
 import { Hub } from './stream/hub.ts';
 import type { Feed, FeedMode, FeedStatus, Tick } from './types.ts';
@@ -137,6 +137,12 @@ server.listen(PORT, async () => {
     if (KEY) backfill();
   } else {
     await ingest(feed.history!());
+    for (const symbol of SYMBOLS) {
+      for (const [interval, seconds] of Object.entries(INTERVALS)) {
+        const first = store.get(symbol, interval, 3000)[0];
+        if (first && interval !== '1min') store.mergeHistory(symbol, interval, syntheticBars(first, seconds, 600));
+      }
+    }
     feed.start();
   }
 });
