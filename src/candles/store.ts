@@ -42,6 +42,12 @@ export class CandleStore {
     return (this.series.get(`${symbol}|${interval}`) ?? []).slice(-limit).filter((c) => c.time >= since);
   }
 
+  // Forget every candle: the feed changed (live <-> replay) and the two must not mix.
+  clear(): void {
+    this.series.clear();
+    this.last.clear();
+  }
+
   lastTick(symbol: string): Tick | undefined {
     return this.last.get(symbol);
   }

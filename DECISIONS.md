@@ -87,3 +87,10 @@ One entry per decision: what was chosen, why, and what was tried or rejected.
 ## 15. The server sends a closed candle's final state
 - **Chose:** the WebSocket hub keeps pending candles per symbol, interval and candle time, so a frame that spans a minute boundary carries the closed candle's last state and then the new candle.
 - **Why:** it kept only the newest candle per series, so the last tick of a minute could be lost in the browser when the next minute started inside the same 33 ms frame. With revisions drawn, a browser candle that silently differs from the server's is exactly the fault the feature exists to expose.
+
+## 16. Live feed silent for 5 minutes: replay, labelled, until live returns
+- **Chose:** the server wraps the live feed (`src/feed/fallback.ts`). No live tick for 5 minutes: it clears its candles, replays a recording and reports mode `replay`, so the pill says REPLAY. The live client is never stopped; its first tick ends the replay, candles are rebuilt from REST and the pill says LIVE.
+- **Why:** judges open the demo during a week when nobody can touch the server. A dead chart with a red pill shows nothing; a replay shows everything except real prices, and says so.
+- **Rejected:** keeping live candles and appending replayed ticks to them. Yesterday's prices next to today's would be a chart that lies; the store is cleared on every switch instead, and open pages reload their history.
+- **Rejected:** deciding by connection state. A socket can be open and answer heartbeats while sending no prices; "no tick" covers rejection, disconnection and silence with one rule.
+- **Cost:** a symbol that really does not trade for 5 minutes (a closed market) would also trigger it; the demo's symbol trades all week. During a replay, timeframes above 1m get synthetic history before the replayed minutes.

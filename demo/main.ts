@@ -46,7 +46,11 @@ function open(symbol: string): void {
     onOpen: (send) => send({ type: 'sub', symbol, interval: '1min' }),
     onStatus: (s) => { socketOpen = s === 'open'; showFeed(); },
     parse: (m: any): Update[] | null => {
-      if (m.type === 'status') { server = m; showFeed(); return null; }
+      if (m.type === 'status') {
+        // The server fell back to replay, or came back to live: its candles were rebuilt, so load them again.
+        if (server.mode && m.mode !== server.mode) setTimeout(() => open(symbol), 3000);
+        server = m; showFeed(); return null;
+      }
       if (m.type !== 'u') return null;
       return m.candles.filter((c: any) => c.s === symbol && c.i === '1min').map((c: any) => c.c as Candle);
     },

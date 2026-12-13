@@ -11,8 +11,11 @@ type Row = { symbol: string; price: number; ts: number };
 export class ReplayFeed extends EventEmitter implements Feed {
   state = 'replay';
   private rows: Row[];
+  get spanSeconds(): number { return this.span; }
   private span: number; // seconds one pass of the recording covers
   private base: number; // wall-clock second the current pass started at
+  private timers = new Set<NodeJS.Timeout>();
+  private stopped = false;
 
   constructor(private opts: { file: string; symbols: string[]; historyMinutes?: number }) {
     super();
@@ -51,11 +54,23 @@ export class ReplayFeed extends EventEmitter implements Feed {
       for (let k = i; k < j; k++) {
         const r = rows[k];
         const at = (start + ((k - i) / (j - i)) * (end - start)) * 1000;
-        setTimeout(() => this.emit('tick', { symbol: r.symbol, price: r.price, ts: start, rt: Date.now() }), at - Date.now());
+        this.later(() => this.emit('tick', { symbol: r.symbol, price: r.price, ts: start, rt: Date.now() }), at - Date.now());
       }
       i = j;
     }
     this.base = base + span;
-    setTimeout(() => this.pass(), this.base * 1000 - Date.now());
+    this.later(() => this.pass(), this.base * 1000 - Date.now());
+  }
+
+  stop(): void {
+    this.stopped = true;
+    for (const t of this.timers) clearTimeout(t);
+    this.timers.clear();
+  }
+
+  private later(fn: () => void, ms: number): void {
+    if (this.stopped) return;
+    const t = setTimeout(() => { this.timers.delete(t); fn(); }, ms);
+    this.timers.add(t);
   }
 }

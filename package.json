@@ -11,7 +11,7 @@
     "start": "tsx src/server.ts",
     "build": "node scripts/build.mjs",
     "dev": "FEED=sim tsx watch src/server.ts",
-    "test": "tsx --test test/*.test.ts",
+    "test": "node --expose-gc --import tsx --test test/*.test.ts",
     "typecheck": "tsc -p lib/core && tsc -p lib --noEmit && tsc --noEmit"
   },
   "dependencies": {

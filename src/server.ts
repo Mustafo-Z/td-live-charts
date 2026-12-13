@@ -6,6 +6,8 @@ import path from 'node:path';
 import { WebSocketServer } from 'ws';
 import { makeApi } from './api/api.ts';
 import { CandleStore, INTERVALS } from './candles/store.ts';
+import { existsSync, readdirSync, statSync } from 'node:fs';
+import { FallbackFeed } from './feed/fallback.ts';
 import { ReplayFeed } from './feed/replay.ts';
 import { RestClient } from './feed/rest.ts';
 import { SimFeed, syntheticBars } from './feed/sim.ts';
@@ -26,10 +28,42 @@ if (!['live', 'replay', 'sim'].includes(MODE)) throw new Error(`FEED="${MODE}" i
 const store = new CandleStore();
 const hub = new Hub();
 const rest = new RestClient({ apiKey: KEY, creditsPerMin: Number(env.CREDITS_PER_MIN || 8) });
+const SHIPPED_RECORDING = 'data/ticks-2026-12-12.jsonl';
+
+// For the fallback: the newest recording this server made (RECORD=1) that has
+// at least 10 minutes of ticks for our symbols, else the one in the repository.
+function fallbackReplay(): ReplayFeed {
+  const dir = 'data/recorded';
+  const files = existsSync(dir) ? readdirSync(dir).filter((f) => f.endsWith('.jsonl')).sort().reverse().map((f) => `${dir}/${f}`) : [];
+  for (const file of [env.REPLAY_FILE, ...files].filter(Boolean) as string[]) {
+    try {
+      if (statSync(file).size > 64 << 20) continue; // read whole into memory: keep it small
+      const replay = new ReplayFeed({ file, symbols: SYMBOLS });
+      if (replay.spanSeconds >= 600) return replay;
+    } catch {}
+  }
+  return new ReplayFeed({ file: SHIPPED_RECORDING, symbols: SYMBOLS });
+}
+
+// FEED=live is wrapped: 5 minutes without a live tick and a replay takes over until live returns.
+const fallback = MODE === 'live'
+  ? new FallbackFeed({
+      live: new TwelveDataFeed({ apiKey: KEY, symbols: SYMBOLS, record: env.RECORD === '1' }),
+      makeReplay: fallbackReplay,
+      afterMs: Number(env.FALLBACK_AFTER_S || 300) * 1000,
+      // Live <-> replay: start from empty candles so the two price series never share a chart.
+      // Browsers see the mode change in the next status message and load history again.
+      prepare: async (to) => {
+        store.clear();
+        if (to === 'replay') await localHistory(fallback!.replay!);
+        else if (KEY) void backfill();
+      },
+    })
+  : null;
 const feed: Feed =
-  MODE === 'live' ? new TwelveDataFeed({ apiKey: KEY, symbols: SYMBOLS, record: env.RECORD === '1' })
-  : MODE === 'replay' ? new ReplayFeed({ file: env.REPLAY_FILE || 'data/ticks-2026-12-12.jsonl', symbols: SYMBOLS })
-  : new SimFeed({ symbols: SYMBOLS });
+  fallback ?? (MODE === 'replay' ? new ReplayFeed({ file: env.REPLAY_FILE || SHIPPED_RECORDING, symbols: SYMBOLS }) : new SimFeed({ symbols: SYMBOLS }));
+// What the pill shows: the mode data is coming from right now, not the configured one.
+const mode = (): FeedMode => fallback?.mode ?? MODE;
 
 let status: FeedStatus = { state: feed.state, detail: '' };
 const recent: number[] = []; // receive times of the last 10 s of ticks
@@ -64,7 +98,7 @@ function health() {
   const { ticks, late, tooOld, repeats } = store.stats;
   return {
     ok: true,
-    feed: { mode: MODE, ...status, symbols: SYMBOLS },
+    feed: { mode: mode(), configured: MODE, ...status, symbols: SYMBOLS, fallbacks_to_replay: fallback?.fallbacks ?? 0 },
     ticks_per_sec: ticksPerSec(),
     clients: hub.clients.size,
     uptime_s: Math.round(process.uptime()),
@@ -80,7 +114,7 @@ function health() {
   };
 }
 
-const statusMessage = () => ({ type: 'status', mode: MODE, state: status.state, tps: ticksPerSec(), clients: hub.clients.size });
+const statusMessage = () => ({ type: 'status', mode: mode(), state: status.state, tps: ticksPerSec(), clients: hub.clients.size });
 
 feed.on('tick', onTick);
 feed.on('status', (s: FeedStatus) => {
@@ -100,6 +134,17 @@ async function backfill(): Promise<void> {
       } catch (e) {
         console.log(`[backfill] ${symbol} ${interval} failed: ${(e as Error).message.slice(0, 120)}`);
       }
+    }
+  }
+}
+
+// Replay and sim build their own history: earlier passes for 1min, synthetic bars above.
+async function localHistory(source: Feed): Promise<void> {
+  await ingest(source.history!());
+  for (const symbol of SYMBOLS) {
+    for (const [interval, seconds] of Object.entries(INTERVALS)) {
+      const first = store.get(symbol, interval, 3000)[0];
+      if (first && interval !== '1min') store.mergeHistory(symbol, interval, syntheticBars(first, seconds, 600));
     }
   }
 }
@@ -136,13 +181,7 @@ server.listen(PORT, async () => {
     feed.start();
     if (KEY) backfill();
   } else {
-    await ingest(feed.history!());
-    for (const symbol of SYMBOLS) {
-      for (const [interval, seconds] of Object.entries(INTERVALS)) {
-        const first = store.get(symbol, interval, 3000)[0];
-        if (first && interval !== '1min') store.mergeHistory(symbol, interval, syntheticBars(first, seconds, 600));
-      }
-    }
+    await localHistory(feed);
     feed.start();
   }
 });

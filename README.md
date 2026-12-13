@@ -1,16 +1,17 @@
 # td-live-charts
 
-A charting library built from scratch (no Chart.js, no Lightweight Charts, no
-uPlot), plus a live demo: one TypeScript service reads the Twelve Data
-WebSocket, builds candles from ticks, and feeds the chart.
+A candlestick charting library written from scratch for the Twelve Data hackathon:
+no Chart.js, no Lightweight Charts, no uPlot, no framework. 13 KB gzipped, zero
+runtime dependencies. One TypeScript service reads the Twelve Data WebSocket and
+feeds the demo.
 
-Production: https://tdcharts.mziyo.com
+- **Live demo:** https://tdcharts.mziyo.com (BTC/USD, pill says LIVE, REPLAY or SIM)
+- **Test harness:** https://tdcharts.mziyo.com/examples/harness.html (one button per failure)
+- **Why each choice:** [DECISIONS.md](DECISIONS.md) (16 entries, each with what was rejected). Research: [RESEARCH.md](RESEARCH.md). Brief: [BRIEF.md](BRIEF.md).
 
-The task brief is in [BRIEF.md](BRIEF.md), every design choice in
-[DECISIONS.md](DECISIONS.md), and what happens to each update in
-[docs/UPDATE-RULES.md](docs/UPDATE-RULES.md).
+## Quick start
 
-## Use the library
+Script tag, no build step:
 
 ```html
 <div id="chart" style="height: 400px"></div>
@@ -20,60 +21,174 @@ The task brief is in [BRIEF.md](BRIEF.md), every design choice in
   chart.setSeries('price', { type: 'candles', label: 'BTC/USD' });
   chart.setHistory('price', [{ time: 1797148800, open: 1, high: 2, low: 0.5, close: 1.5 }]);
   chart.update('price', { time: 1797148860, price: 1.6 });   // a tick, or a 1-minute candle
+  // later: chart.destroy();
 </script>
 ```
+
+TypeScript (ES modules with `.d.ts` in `dist/lib` after `npm run build`):
+
+```ts
+import { createChart, type Candle } from './dist/lib/index.js';
+import { connectFeed } from './dist/lib/feed/index.js';
+
+const chart = createChart(document.getElementById('chart')!, {
+  timeframe: '1h',
+  loadDetail: async (id, from, to): Promise<Candle[]> =>          // for Candle X-ray
+    (await (await fetch(`/api/candles?interval=1min&from=${from}&to=${to}`)).json()).candles,
+});
+chart.setSeries('price');
+chart.on('revision', (e) => console.log('a closed candle changed', e.revision));
+```
+
+A full typed example with the feed adapter and the headless chart is
+[examples/typescript.ts](examples/typescript.ts); `npm run typecheck` compiles it.
+
+## API
 
 | Method | What it does |
 |---|---|
 | `createChart(container, options)` | A chart on a canvas inside `container`. |
-| `createHeadlessChart(options)` | The same chart with no DOM, plus `buildScene(width, height)`: the draw commands for a frame. Runs in Node. |
+| `createHeadlessChart(options)` | The same chart with no DOM, plus `buildScene(width, height)` (the draw commands for a frame) and `panBy`, `zoomBy`, `scrollToLive`, `setCrosshair`, `clearCrosshair`. Runs in Node. |
 | `setSeries(id, options)` | Adds a series (`type: 'candles' \| 'line'`) or changes its options. |
-| `setHistory(id, candles, { timeframe?, merge? })` | Sets history for the shown timeframe; `merge: true` merges instead (reconnect). |
+| `setHistory(id, candles, { timeframe?, merge? })` | Sets history for the shown timeframe; `merge: true` merges instead (reconnect refetch). |
 | `update(id, tickOrCandle)` | One live update; returns `appended`, `updated`, `merged`, `inserted`, `duplicate`, `dropped` or `invalid`. |
-| `setTimeframe(tf)` | `1m`, `5m`, `15m`, `1h`, `4h`, `1D`. Fires `timeframe`; load that timeframe's history then. |
+| `setTimeframe(tf)` | `1m`, `5m`, `15m`, `1h`, `4h`, `1D`. Fires `timeframe`; load that timeframe's history then. Live updates keep aggregating into whatever is shown. |
+| `setXray(time \| null)` | Opens the candle containing `time` to show its 1-minute candles; `null` closes. Returns false if there is nothing to open. |
 | `resize(width?, height?)` | Fixed size, or refit to the container. The chart also follows its container by itself. |
-| `on(event, fn)` / `off(event, fn)` | `update`, `timeframe`, `range`, `crosshair`, `destroy`. |
-| `getState()` | Frozen snapshot: timeframe, visible range, crosshair, counters, gaps. |
-| `destroy()` | Removes the canvas and every listener, observer, frame and timer. |
+| `on(event, fn)` / `off(event, fn)` | `update`, `timeframe`, `range`, `crosshair`, `revision`, `gap`, `stale`, `xray`, `destroy`. |
+| `getState()` | Frozen snapshot: timeframe, visible range, crosshair, `integrity`, `xray`, per-series counters and gaps. Never the series. |
+| `destroy()` | Removes the canvas and every listener, observer, frame and timer. Safe to call twice; later calls to the chart do nothing. |
 
-Input, built in: drag to pan, wheel to zoom at the cursor (shift + wheel pans),
-double click for the newest candle; on touch, one finger pans, two pinch, a long
-press shows the crosshair. Keys when the chart has focus: arrows pan and zoom,
-`End` goes to the newest candle, `1`-`6` pick the timeframe.
+Options: `timeframe`, `maxCandles` (5000), `barSpacing`, `theme`, `honestData` (true),
+`staleAfterMs` (5000), `loadDetail`, `detailUnavailableText`, `timers`.
 
-Examples, all served by the demo server under `/examples/`:
-
-- [harness.html](examples/harness.html): a scripted feed with one button per failure (duplicates, out-of-order tick, too-old tick, gap, reconnect, 100,000-tick burst, destroy) and live counters.
-- [vanilla.html](examples/vanilla.html): one script tag, no build step.
-- [embed.html](examples/embed.html): two charts inside an ordinary page, one fluid, one fixed size.
-- [typescript.ts](examples/typescript.ts): typed use with the feed adapter and the headless chart; checked by `npm run typecheck`.
+Input, built in: drag pans, wheel zooms at the cursor (shift + wheel pans), double
+click opens a candle (X-ray). Touch: one finger pans, two pinch, long press shows
+the crosshair, double tap opens a candle. Keys with focus: arrows pan and zoom,
+`End` goes to the newest candle, `1`-`6` pick the timeframe, `Esc` closes the X-ray.
 
 `connectFeed(chart, options)` (optional, `lib/feed/`) connects a WebSocket with
-reconnect, backoff and jitter, and refetches history after a reconnect.
+reconnect, backoff and jitter, and refetches and merges history after a reconnect.
+It uses only the public API above.
+
+## The two original features
+
+Both were picked from the research, not from a checklist: [RESEARCH.md](RESEARCH.md)
+section 2 lists the friction points with links, section 4 says why these two.
+
+**A. Honest data.** Other charts hide what went wrong with the data. Lightweight
+Charts' index axis squeezes missing intervals out, so a 3-hour outage looks like
+continuous trading; a candle that changes after it closed changes silently.
+Here:
+- A missing interval is an empty, hatched slot. The crosshair over it reads "No data, 3 min (12:03 to 12:05 UTC)".
+- A closed candle that a late update or a refetch changes keeps a dashed ghost of its old shape and a dot. The readout says "Revised 14:03:12, high 101.20 -> 101.50 (late update)". The last 500 are in a log; `on('revision')` reports each.
+- No update for `staleAfterMs`: the last-price line turns grey and dashed and the pill reads `STALE 9s`. (Not claimed as research-backed; RESEARCH.md says why.)
+- `getState().integrity` has the counts. Decision [11](DECISIONS.md#11-original-feature-a-honest-data).
+
+**B. Candle X-ray.** A 1h candle with a long wick does not say whether the spike
+came first or last, and switching to 1m to find out loses your place. Double
+click (or double tap) the candle: its slot widens in place and shows the sixty
+1-minute candles inside it, on the same price scale. The readout answers the
+question: "High 48145.33 at 03:32, low 47949.30 at 03:55: the high came first.
+60/60 min." Missing minutes are hatched (that is A). On the live candle, new
+minutes appear as they arrive. The view does not move, so closing restores the
+exact picture. Decision [12](DECISIONS.md#12-original-feature-b-candle-x-ray).
+
+To see them in one minute: open the [harness](https://tdcharts.mziyo.com/examples/harness.html)
+and press **Late tick**, **5 min gap**, **Pause feed**, **X-ray**.
+
+## Architecture
+
+```
+                 +--------------------------- lib/ (the library) ---------------------------+
+                 |                                                                          |
+ your code  -->  |  index.ts   public API: createChart, createHeadlessChart                 |
+                 |     |                                                                    |
+                 |     v                                                                    |
+                 |  core/      NO DOM (compiled with lib: ["ES2022"] only)                  |
+                 |     columns.ts     candles as Float64Array columns                       |
+                 |     store.ts       update rules, counters, bounded retention             |
+                 |     series.ts      1m -> shown timeframe aggregation, revisions, gaps    |
+                 |     timescale.ts   slot-based time axis        pricescale.ts             |
+                 |     xray.ts        widened-slot geometry, high/low order                 |
+                 |     chart.ts       state: view, crosshair, stale timer, events           |
+                 |     scene.ts       state -> draw commands (rect, line, text, path)       |
+                 |     |                                                                    |
+                 |     v  Scene                                                             |
+                 |  canvas/    the only DOM code: paint.ts (52 lines), input.ts, mount.ts   |
+                 |             (ResizeObserver, one rAF when dirty, one disposables list)   |
+                 |                                                                          |
+                 |  feed/      optional WebSocket adapter; public API only                  |
+                 +--------------------------------------------------------------------------+
+
+ demo/  the production page: public API only          examples/  harness, vanilla, embed, typescript
+ src/   demo server: Twelve Data WebSocket + REST -> candle store -> hub -> browsers; REST API
+```
+
+## Where each judging criterion lives
+
+| Criterion | Where | Proof |
+|---|---|---|
+| Live feed, scales, edge cases | [lib/core/store.ts](lib/core/store.ts) and [docs/UPDATE-RULES.md](docs/UPDATE-RULES.md) (what happens to every kind of update); [timescale.ts](lib/core/timescale.ts), [pricescale.ts](lib/core/pricescale.ts); reconnect in [lib/feed/index.ts](lib/feed/index.ts) | `test/core-store.test.ts`, `core-scales.test.ts`, `core-view.test.ts`; harness buttons: 100 duplicates, late tick, too-old tick, gap, reconnect, 100k burst |
+| API, integration, cleanup | [lib/index.ts](lib/index.ts) (the whole public surface, 96 lines); [examples/](examples/) for vanilla JS, embedded, TypeScript; touch in [lib/canvas/input.ts](lib/canvas/input.ts); [disposables.ts](lib/canvas/disposables.ts) | `test/destroy.test.ts`; the harness counts listeners, frames, timers and observers after `destroy()` and shows 0 |
+| Architecture, portability | `lib/core/` has its own tsconfig without DOM types, so a DOM call in it does not compile; the painter is 52 lines | [docs/PORTING.md](docs/PORTING.md): the core to Dart/Flutter; every test runs headless in Node |
+| Product judgment, original features | [RESEARCH.md](RESEARCH.md), features A and B above | `test/honest.test.ts`, `test/xray.test.ts`, the harness |
+| Decision-making | [DECISIONS.md](DECISIONS.md): chose / why / rejected / cost for each, including what changed on the way | entries 3 and 6 record a first plan that was dropped; 12 records the rejected gestures and designs |
+| Data hygiene | next section | `getState()` is frozen and has no series; nothing on `window` |
 
 ## Data hygiene
 
-Anything sent to a browser can be read by the person using it; no client-side
-code can prevent that, and this library does not claim to. What it does:
+Anything sent to a browser can be read by the person using it, in the network
+tab or with a debugger. No client-side code can prevent that, and this library
+does not claim to. What it does do:
 
-- The demo requests only the window it shows (one timeframe, at most 1,500 candles).
-- The library puts nothing on `window` except the `TDCharts` functions in the
-  script-tag build. Series live inside closures: the object `createChart`
-  returns has no property that leads to the candle arrays.
-- `getState()` returns counters, the view and the last candle, not the series.
-- The API key stays on the server; the browser never talks to Twelve Data.
+- **Only what the view needs.** The demo requests one timeframe at a time, at most 1,500 candles; X-ray requests the minutes of one candle. A frame draws only the visible slots (about 700 commands for 5,000 candles of history).
+- **No globals.** The script-tag build puts the `TDCharts` functions on `window` and nothing else. Series live in closures: the object `createChart` returns has no property that leads to the candle arrays. (`?debug=1` on the demo page puts the chart object, not the data, on `window.__chart` for test scripts.)
+- **No DOM storage.** One canvas, no data attributes, no hidden nodes, no `localStorage`.
+- **State, not data.** `getState()` returns counters, the view and the last candle. Events carry the one candle they are about.
+- **Bounded.** Candles per series and timeframe are capped (`maxCandles`), the revision log at 500; older entries are dropped and counted.
+- **The key stays on the server.** The browser never talks to Twelve Data. The server's API serves only what it holds in memory (3,000 candles per interval).
 
-## Starting point
+## Bounded memory, measured
 
-The first code commit, "Port practice spike (built 12 Dec) to TypeScript", is a
-port of a JavaScript practice spike written on 12 December 2026, the evening
-before the hackathon task was published. The spike proved one path against the
-Twelve Data feed: WebSocket ticks -> candle store -> browser chart. The port
-carries over the feed client, candle store, browser hub and chart page, plus
-`data/ticks-2026-12-12.jsonl`, a stream recorded from the live feed that evening
-and used for `FEED=replay`. Everything committed after that commit was built on
-the day, after the task brief. The spike's chart page used lightweight-charts;
-it was deleted when the brief arrived and nothing of it remains.
+`test/soak.test.ts` sends 1,000,000 updates to one headless chart on the 5m
+timeframe (about 49 days of ticks, 1 in 10 late, 1 in 50 an exact repeat, a
+20-minute gap every 1,000), building a frame every 2,000 updates. On Node 22:
+
+| | |
+|---|---|
+| Time | about 5 s (about 190,000 updates a second) |
+| Candles kept | 5,000 of about 14,000 created (the `maxCandles` cap) |
+| Revisions | 14,830 recorded; 500 kept, 14,330 dropped and counted |
+| Counters | 50,000 appended, 850,000 updated, 97,000 merged, 3,000 inserted, 20,000 duplicate: every update counted once |
+| Heap after GC at 250k / 500k / 750k / 1M updates | 8.6 / 8.6 / 8.6 / 8.6 MB |
+| One frame | 713 draw commands |
+
+## Unattended operation
+
+Production runs `FEED=live`. If no live tick arrives for 5 minutes (key
+rejected, socket closed, stream silent), the server clears its candles, replays
+a recording (the newest one it recorded itself with `RECORD=1`, else
+`data/ticks-2026-12-12.jsonl`) and the pill says REPLAY. The live client keeps
+reconnecting with backoff; its first tick ends the replay, the candles are
+rebuilt from REST, and the pill says LIVE again. Open pages reload their history
+on each switch. Code: [src/feed/fallback.ts](src/feed/fallback.ts), test:
+`test/fallback.test.ts`. `/api/health` shows `mode`, `configured` and
+`fallbacks_to_replay`.
+
+Asset URLs carry a content hash (`/demo.js?v=...`), because the CDN in front of
+production caches `.js` and `.css` for 4 hours.
+
+## Not done
+
+- **One X-ray at a time, on the first series.** Its loading bar does not animate.
+- **Touch was tested with Chrome's emulated touch** at phone size, not on a real phone.
+- **The fallback has not fired in production.** It is tested with fake feeds and was run locally without a key (pill went from "live: down" to REPLAY); the switch back to live is covered only by the unit test.
+- **During a replay fallback, timeframes above 1m show synthetic history** before the replayed minutes. The pill says REPLAY throughout.
+- **A late tick repeated exactly** is counted as `merged`, not `duplicate`.
+- **UTC only.** No time-zone setting, no indicators, no drawing tools, no multiple panes: left out on purpose, [decision 14](DECISIONS.md#14-left-out).
+- **Not published to npm.** Use `dist/lib` or the single file.
+- **The Flutter port is a guide, not code:** [docs/PORTING.md](docs/PORTING.md).
 
 ## Run
 
@@ -100,9 +215,21 @@ lib/feed/       optional WebSocket adapter (reconnect, refetch), public API only
 lib/index.ts    public API: createChart, createHeadlessChart
 demo/           the page at the production URL, public API only
 src/server.ts   demo data source: feed -> candle store -> hub, HTTP server
-src/feed/       Twelve Data WebSocket client, REST backfill client, replay and sim sources
+src/feed/       Twelve Data WebSocket client, REST backfill client, replay and sim sources, live -> replay fallback
 src/candles/    server candle store: every interval built from ticks, history merge
 src/stream/     browser WebSocket hub: per-client subscriptions, conflated display stream
 src/api/        REST API, /openapi.json, /llms.txt
 test/           node:test
 ```
+
+## Starting point
+
+The first code commit, "Port practice spike (built 12 Dec) to TypeScript", is a
+port of a JavaScript practice spike written on 12 December 2026, the evening
+before the hackathon task was published. The spike proved one path against the
+Twelve Data feed: WebSocket ticks -> candle store -> browser chart. The port
+carries over the feed client, candle store, browser hub and chart page, plus
+`data/ticks-2026-12-12.jsonl`, a stream recorded from the live feed that evening
+and used for `FEED=replay`. Everything committed after that commit was built on
+the day, after the task brief. The spike's chart page used lightweight-charts;
+it was deleted when the brief arrived and nothing of it remains.
