@@ -8,7 +8,7 @@ For a data provider, the worst bug report is "your chart is wrong". This chart s
 received and what it didn't, and any candle opens to the minutes it was built from.
 
 A candlestick charting library written from scratch for the Twelve Data hackathon:
-no Chart.js, no Lightweight Charts, no uPlot, no framework. 14.3 kB gzipped, zero
+no Chart.js, no Lightweight Charts, no uPlot, no framework. 14.7 kB gzipped, zero
 runtime dependencies (`npm run size`): the library imports nothing. The four packages under
 `dependencies` in `package.json` (`ws`, `tsx`, `esbuild`, `typescript`) are the demo server's and the
 deploy's, which builds and runs from source; none is in the bundle. One TypeScript service reads the Twelve Data WebSocket and
@@ -235,9 +235,9 @@ and press **Send a late tick**, **Skip 5 minutes**, **Pause the feed**, **Open a
 Size, measured by `npm run size` (minified, gzip level 9):
 
 ```
-lib/core (no DOM: data, scales, scene)    10.8 kB gzipped  (29.5 kB minified)
-whole library (core + canvas + feed)      14.1 kB gzipped  (37.3 kB minified)
-dist/tdcharts.js (IIFE, one <script>)     14.3 kB gzipped  (37.8 kB minified)
+lib/core (no DOM: data, scales, scene)    11.2 kB gzipped  (30.3 kB minified)
+whole library (core + canvas + feed)      14.4 kB gzipped  (38.1 kB minified)
+dist/tdcharts.js (IIFE, one <script>)     14.7 kB gzipped  (38.6 kB minified)
 runtime dependencies: 0
 ```
 
