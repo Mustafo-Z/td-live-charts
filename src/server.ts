@@ -189,6 +189,27 @@ const api = makeApi({ store, symbols: SYMBOLS, health });
 const DIST = path.resolve('dist');
 const TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.ts': 'text/plain; charset=utf-8', '.map': 'application/json' };
 
+// Content-Security-Policy for every HTML page: the browser, not a promise in the README, stops a page
+// from loading or calling anything on another origin. The main page has no inline code, so it gets the
+// strict form. The examples are single files with an inline <script> and <style>, so they allow inline.
+// The own-key example is the only page that may talk to Twelve Data. 'self' does not cover WebSockets in
+// every browser, so the page's own host is named, from the Host header (which keeps localhost working).
+function csp(pathname: string, host: string | undefined): string {
+  const example = pathname.startsWith('/examples/');
+  const inline = example ? " 'unsafe-inline'" : '';
+  const own = host && /^[\w.-]+(:\d+)?$/.test(host) ? ` ws://${host} wss://${host}` : '';
+  const twelve = pathname === '/examples/twelvedata.html' ? ' https://api.twelvedata.com wss://ws.twelvedata.com' : '';
+  return [
+    "default-src 'self'",
+    `script-src 'self'${inline}`,
+    `style-src 'self'${inline}`,
+    "img-src 'self' data:",
+    `connect-src 'self'${own}${twelve}`,
+    "base-uri 'none'",
+    "form-action 'none'"
+  ].join('; ');
+}
+
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url ?? '/', 'http://localhost');
   try {
@@ -203,7 +224,9 @@ const server = http.createServer(async (req, res) => {
     // An asset asked for by content hash (demo.js?v=3f2a...) never changes under that URL, so it can be kept for a year.
     const hashed = /^[0-9a-f]{10}$/.test(url.searchParams.get('v') ?? '') && /\.(js|css)$/.test(file);
     const cache = html ? 'no-cache, no-transform' : hashed ? 'public, max-age=31536000, immutable' : 'no-cache';
-    res.writeHead(200, { 'content-type': TYPES[path.extname(file)] ?? 'application/octet-stream', 'cache-control': cache });
+    const headers: Record<string, string> = { 'content-type': TYPES[path.extname(file)] ?? 'application/octet-stream', 'cache-control': cache };
+    if (html) headers['content-security-policy'] = csp(url.pathname, req.headers.host);
+    res.writeHead(200, headers);
     res.end(body);
   } catch {
     res.writeHead(404, { 'content-type': 'application/json' });

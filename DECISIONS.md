@@ -2,6 +2,40 @@
 
 One entry per decision: what was chosen, why, and what was tried or rejected.
 
+## All decisions on one screen
+
+| # | Chose | Rejected |
+|---|---|---|
+| [1](#1-own-charting-library-no-chart-dependency) | Our own canvas drawing, no runtime dependency | lightweight-charts and Vite |
+| [2](#2-core-with-zero-dom-renderer-as-a-thin-shell) | Core with no DOM, canvas code as a thin shell | Drawing from the data code |
+| [3](#3-scene-builder-fills-a-reused-command-buffer) | Scene builder reuses one command buffer | New array per frame; flat number array |
+| [4](#4-candles-in-parallel-typed-arrays) | Candles in five typed arrays, sorted by time | Array of objects; ring buffer |
+| [5](#5-slot-based-time-axis-gaps-stay-visible) | One slot per interval, so gaps stay visible | Index-based axis that closes gaps up |
+| [6](#6-history-per-timeframe-from-the-server-live-1min-aggregated-in-the-core) | History per timeframe from the server, live 1m combined in the core | All timeframes from 1m; a stream per timeframe |
+| [7](#7-the-view-moves-only-on-the-live-edge) | New data moves the view only on the live edge | History loads that move the view |
+| [8](#8-one-disposables-list) | One list of everything to dispose | none recorded |
+| [9](#9-frames-only-when-dirty) | A frame only when something changed | A permanent animation loop |
+| [10](#10-the-chart-never-opens-a-socket) | The chart never opens a socket; the feed is an adapter | none recorded |
+| [11](#11-original-feature-a-honest-data) | Feature A: gaps hatched, changed candles outlined, stale feed greyed | Keeping every revision; a timer per update |
+| [12](#12-original-feature-b-candle-x-ray) | Feature B: a candle opens in place into its minutes | Long press or single click; zooming the real view |
+| [13](#13-built-but-not-claimed-as-original-a-view-that-holds-still-c-health-counters-and-cleanup-proof-e) | Steady view and cleanup proof built, not claimed as original | none recorded |
+| [14](#14-left-out) | Left out on purpose | Time-zone lens, drawing tools, WebGL, auto grouping |
+| [15](#15-the-server-sends-a-closed-candles-final-state) | Server sends a closed candle's final state | Newest candle only per frame |
+| [16](#16-live-feed-silent-for-5-minutes-replay-labelled-until-live-returns) | Live silent for 5 minutes: labelled replay | Mixing replayed and live candles; judging by connection state |
+| [17](#17-stale-means-the-upstream-is-silent-reconnecting-means-the-server-is) | STALE is upstream silence, RECONNECTING is a lost server | A longer browser timer; a server flag; ping/pong |
+| [18](#18-a-candle-older-than-the-1-minute-detail-kept-is-not-opened) | A candle older than the kept minutes does not open | Opening it as a hatched block or with a message |
+| [19](#19-double-click-means-x-ray-everywhere-latest-is-a-button) | Double click is X-ray everywhere; Latest is a button | An HTML or DOM button |
+| [20](#20-a-tick-is-a-duplicate-only-if-it-repeats-the-tick-before-it) | Duplicate means a repeat of the previous tick only | A set of seen ticks per candle |
+| [21](#21-an-opened-candle-owns-the-price-scale) | An open candle owns the price scale; neighbours fade | A second price scale in the slot |
+| [22](#22-timeframe-switch-keep-what-was-visited-for-2-minutes-start-on-hover-do-not-fetch-everything) | Keep a visited timeframe for 2 minutes, start on hover | Fetching all six at load |
+| [23](#23-the-price-axis-does-not-change-width-under-a-live-tick) | Price axis keeps its width, with two characters spare | Fixed width; measuring text in the canvas |
+| [24](#24-the-update-rules-are-also-a-json-file-getcandles-exists-to-check-them) | Update rules as shared JSON cases; `getCandles()` | Reading candles back from draw commands |
+| [25](#25-the-harness-says-pass-or-fail-itself-the-main-page-says-what-its-marks-mean) | Harness prints PASS or FAIL; main page explains its marks | Checks on random data; "Twelve Data sent nothing" |
+| [26](#26-the-server-fills-its-own-holes-from-twelve-datas-history) | Server fills its own holes from REST | `mergeHistory` for it; refetch per browser request |
+| [27](#27-an-example-on-the-viewers-own-twelve-data-key) | Example on the viewer's own key, kept in tab memory | Address parameters for the endpoints |
+| [28](#28-a-name-and-colour-that-means-something) | The name Molniya; amber only for data-quality marks | Lightweight Charts' and GitHub's colours |
+| [29](#29-zooming-out-stops-at-the-data-and-the-data-goes-back-5000-candles) | Zoom-out stops at the data; 5,000 candles per timeframe | Paging past 5,000 with `end_date` |
+
 ## What didn't work
 Things that were built or assumed, turned out wrong, and were changed. Each links to the entry with the detail.
 - **The practice spike's chart.** It drew with lightweight-charts, which the brief bans, so the chart page was deleted when the brief arrived. What carried over: the Twelve Data feed client, the candle store, the browser hub and the recorded ticks used for replay. [1](#1-own-charting-library-no-chart-dependency)

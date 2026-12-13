@@ -18,7 +18,7 @@ feeds the demo.
 - **Test harness:** https://tdcharts.mziyo.com/examples/harness.html?run=1 (runs 10 checks through the public API and prints expected, got and PASS or FAIL for each; then one button per failure to try by hand)
 - **Embedded views:** https://tdcharts.mziyo.com/examples/embed.html (in page content, and in a resizable iframe the way a WebView hosts a page)
 - **Your own Twelve Data key:** https://tdcharts.mziyo.com/examples/twelvedata.html (the library wired straight to Twelve Data's REST and WebSocket from the browser; our server is not involved)
-- **Why each choice:** [DECISIONS.md](DECISIONS.md) (28 entries, each with what was rejected, and a [list of what didn't work](DECISIONS.md#what-didnt-work) at the top). Research: [RESEARCH.md](RESEARCH.md). Brief: [BRIEF.md](BRIEF.md).
+- **Why each choice:** [DECISIONS.md](DECISIONS.md) (29 entries, each with what was rejected; a one-screen table of all of them and a [list of what didn't work](DECISIONS.md#what-didnt-work) are at the top). Research: [RESEARCH.md](RESEARCH.md). Brief: [BRIEF.md](BRIEF.md).
 
 <p>
   <img src="docs/img/gap-and-ghost.png" alt="Test harness: a revised candle keeps a dashed outline of what it first showed, and five minutes without data stay on the axis, hatched" width="41%">
@@ -28,6 +28,19 @@ feeds the demo.
 
 Left: honest data in the harness, a late tick leaves a dashed outline of the candle as it first was, and a gap stays hatched instead of closing up.
 Middle: Candle X-ray, a 1h candle opened in place, with the readout. Right: the demo at phone size (375x812).
+
+## Why these two features
+
+Each one answers something users of other charts already ask about. Every row was read against its source on 13 Dec 2026, and says only what the source says.
+
+| The friction | Source | What we built | Where to see it |
+|---|---|---|---|
+| **A late tick is refused.** In Lightweight Charts, `series.update()` takes a bar at or after the latest one. An older one throws "Cannot update oldest data", and the maintainer's answer was "You can ignore these updates yourself". Since then `update(bar, true)` replaces an older bar, but the app has to build the whole bar and nothing shows that it changed. | Issue [#592](https://github.com/tradingview/lightweight-charts/issues/592); [`update()` docs](https://tradingview.github.io/lightweight-charts/docs/api/interfaces/ISeriesApi#update) | `update()` takes a tick for any minute still kept. It widens that candle, returns `'merged'`, logs a revision and leaves a dashed outline of the candle as it was. | [Harness](https://tdcharts.mziyo.com/examples/harness.html?run=1), check 2, or "Send a late tick" |
+| **A gap in the data is not on the time axis.** In Lightweight Charts every data point gets the next evenly spaced position, so missing time takes no room; the maintainer's workaround is to add "whitespace" items yourself for every missing time. | Issue [#1426](https://github.com/tradingview/lightweight-charts/issues/1426); [`WhitespaceData`](https://tradingview.github.io/lightweight-charts/docs/api/interfaces/WhitespaceData) | Every interval owns a slot whether or not a candle arrived. Empty slots are hatched, counted, and reported as a `gap` event. The host adds nothing. | Harness, check 4, or "Skip 5 minutes"; "Show missing data" on the [main page](https://tdcharts.mziyo.com) |
+| **Quiet periods are hidden by default.** TradingView's Advanced Charts library "hides periods with no trading activity to keep the chart continuous"; showing them is a featureset (`inactivity_gaps`) the integrator turns on, and it applies inside the trading session only. | [Advanced Charts docs, "Show/hide gaps on the chart"](https://www.tradingview.com/charting-library-docs/latest/ui_elements/Chart/#showhide-gaps-on-the-chart) | Showing the gap is the default, with no setting to find. The readout names the minutes that did not arrive. | Same as above |
+| **Did the high or the low come first?** A candle does not say. TradingView reads the lower-timeframe bars inside a bar for this in one place: Bar Magnifier, a strategy backtesting setting that makes order fills more realistic. The pricing table lists it ("High detalization of historical bars") for Premium and Ultimate only. | [Help: Bar Magnifier](https://www.tradingview.com/support/solutions/43000669285-what-is-bar-magnifier-backtesting-mode/); [pricing table](https://www.tradingview.com/pricing/) | Candle X-ray: double click any candle above 1m. It opens in place into its 1-minute candles, and one sentence says which of the high and the low came first, and when. | "Look inside a candle" on the [main page](https://tdcharts.mziyo.com) |
+
+The longer list of friction points, with links, is in [RESEARCH.md](RESEARCH.md).
 
 ## Quick start
 
@@ -268,6 +281,7 @@ does not claim to. What it does do:
 - **State, not data.** `getState()` returns counters, the view and the last candle. Events carry the one candle they are about.
 - **Bounded.** Candles per series and timeframe are capped (`maxCandles`), the revision log at 500; older entries are dropped and counted.
 - **No third-party code.** The library and the demo page load nothing from another origin and send nothing anywhere but the demo server. The demo host sits behind Cloudflare, which can inject its own scripts into HTML (`static.cloudflareinsights.com/beacon.min.js`, `/cdn-cgi/rum`, `/cdn-cgi/challenge-platform`). The server now sends `Cache-Control: no-cache, no-transform` on HTML, and after that I found none of them in the served HTML or in Chrome's request log on the main page and the harness. That is the CDN's choice per zone and per visitor, not something the origin controls: if you see them, they are the host's, not the library's, and any listeners or timers they add are not the chart's. The harness counts only registrations made from `tdcharts.js`.
+- **Enforced by the browser.** Every HTML page is sent with a `Content-Security-Policy` header: scripts, styles, frames and fonts from this origin only, images from this origin or inline `data:`, and network calls (`fetch`, WebSocket) to this host only. A script that tried to load or call anything else would be blocked by the browser. The main page allows no inline script or style at all. The example pages are single files, so they allow inline code, and the own-key example may also call `api.twelvedata.com` and `ws.twelvedata.com`.
 - **The key stays on the server.** The browser never talks to Twelve Data. The server's API serves only what it holds in memory (5,000 candles per interval).
 
 ## Speed, measured
