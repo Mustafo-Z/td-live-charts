@@ -135,7 +135,7 @@ and press **Late tick**, **5 min gap**, **Pause feed**, **X-ray**.
 Size, measured by `npm run size` (minified, gzip level 9):
 
 ```
-lib/core (no DOM: data, scales, scene)    10.3 kB gzipped  (27.9 kB minified)
+lib/core (no DOM: data, scales, scene)    10.3 kB gzipped  (28.0 kB minified)
 whole library (core + canvas + feed)      13.3 kB gzipped  (35.1 kB minified)
 dist/tdcharts.js (IIFE, one <script>)     13.5 kB gzipped  (35.6 kB minified)
 runtime dependencies: 0
