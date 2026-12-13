@@ -184,6 +184,7 @@ production caches `.js` and `.css` for 4 hours.
 - **One X-ray at a time, on the first series.** Its loading bar does not animate.
 - **Touch was tested with Chrome's emulated touch** at phone size, not on a real phone.
 - **The fallback has not fired in production.** It is tested with fake feeds and was run locally without a key (pill went from "live: down" to REPLAY); the switch back to live is covered only by the unit test.
+- **The shipped recording has BTC/USD and EUR/USD only** (6 minutes, looped). During a fallback, a symbol that is not in the recording (ETH/USD in production) shows an empty chart, unless the server recorded its own ticks with `RECORD=1`.
 - **During a replay fallback, timeframes above 1m show synthetic history** before the replayed minutes. The pill says REPLAY throughout.
 - **A late tick repeated exactly** is counted as `merged`, not `duplicate`.
 - **UTC only.** No time-zone setting, no indicators, no drawing tools, no multiple panes: left out on purpose, [decision 14](DECISIONS.md#14-left-out).
