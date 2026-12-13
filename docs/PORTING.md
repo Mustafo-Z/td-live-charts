@@ -106,7 +106,8 @@ The core never reaches out; the host calls in. In the browser the host is
 | **Pan** | pointer events -> `core.panBy(dx)` | `GestureDetector.onScaleUpdate` with one pointer -> `core.panBy(details.focalPointDelta.dx)` |
 | **Zoom** | wheel, pinch -> `core.zoomBy(factor, anchorX)` | `onScaleUpdate` with two pointers -> `core.zoomBy(scale / lastScale, focalPoint.dx)`; `Listener.onPointerSignal` for a mouse wheel |
 | **Crosshair** | mouse move, touch long press -> `core.setCrosshair(x, y)` / `clearCrosshair()` | `onLongPressStart/MoveUpdate/End`, `MouseRegion.onHover/onExit` |
-| **X-ray gesture** | double click, double tap -> `core.activate(x, y)`; Escape -> `core.dismiss()` | `onDoubleTapDown` -> `core.activate(dx, dy)`; back button -> `core.dismiss()` |
+| **X-ray gesture** | double click, double tap -> `core.activate(x)`; Escape -> `core.dismiss()` | `onDoubleTapDown` -> `core.activate(dx)`; back button -> `core.dismiss()` |
+| **Latest button** | drawn by the scene; click or tap -> `core.press(x, y)` | `onTapUp` -> `core.press(dx, dy)` |
 | **Keys** | keydown on the canvas | `Focus` + `onKeyEvent`, same calls |
 | **Timers** | default `setTimeout` | `Timers` backed by `Timer`; one timer exists (stale check) |
 | **Data** | `setHistory`, `update` from `lib/feed/` or your code | same calls from a `WebSocketChannel` listener and an HTTP client |

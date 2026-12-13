@@ -3,7 +3,7 @@
 //
 // Mouse: move = crosshair, drag = pan, wheel = zoom at the cursor (shift or a
 // sideways wheel = pan), double click = open the candle (X-ray) or close the
-// open one; on 1m, back to the live edge.
+// open one, click on the "Latest" button = back to the newest candle.
 // Touch: one finger = pan, two = pinch zoom and pan, long press then drag =
 // crosshair, double tap = double click.
 // Keys (chart focused): left/right pan, up/down or +/- zoom, End = live edge,
@@ -26,6 +26,7 @@ export function attachInput(canvas: HTMLCanvasElement, core: ChartCore, d: Dispo
   let pinchMid = 0;
   let lastTap = { t: -Infinity, x: 0, y: 0 };
   let lastDoubleTap = -Infinity;
+  let lastPress = -Infinity; // when a click last hit the "Latest" button
 
   const at = (e: PointerEvent | WheelEvent | MouseEvent) => {
     const box = canvas.getBoundingClientRect();
@@ -71,7 +72,10 @@ export function attachInput(canvas: HTMLCanvasElement, core: ChartCore, d: Dispo
     const p = at(e);
     const prev = pointers.get(e.pointerId);
     if (!prev) {
-      if (e.pointerType === 'mouse') core.setCrosshair(p.x, p.y); // hover
+      if (e.pointerType === 'mouse') {
+        core.setCrosshair(p.x, p.y); // hover
+        canvas.style.cursor = core.overButton(p.x, p.y) ? 'pointer' : '';
+      }
       return;
     }
     pointers.set(e.pointerId, p);
@@ -100,6 +104,15 @@ export function attachInput(canvas: HTMLCanvasElement, core: ChartCore, d: Dispo
     if (!pointers.delete(e.pointerId)) return;
     cancelPress();
     if (pointers.size === 1) moved = TAP_SLOP + 1; // the finger left over from a pinch pans, never taps
+    if (pointers.size === 0 && !inspecting && moved <= TAP_SLOP && e.type === 'pointerup') {
+      const p = at(e);
+      if (core.press(p.x, p.y)) {
+        lastPress = e.timeStamp;
+        lastTap.t = -Infinity;
+        canvas.style.cursor = '';
+        return;
+      }
+    }
     if (pointers.size === 0 && e.pointerType !== 'mouse' && !inspecting && moved <= TAP_SLOP) {
       const p = at(e);
       if (e.timeStamp - lastTap.t < DOUBLE_TAP_MS && Math.hypot(p.x - lastTap.x, p.y - lastTap.y) < DOUBLE_TAP_SLOP) {
@@ -130,6 +143,7 @@ export function attachInput(canvas: HTMLCanvasElement, core: ChartCore, d: Dispo
   d.listen(canvas, 'dblclick', (e: MouseEvent) => {
     // Some browsers also send dblclick for a double tap that was already handled above.
     if (e.timeStamp - lastDoubleTap < 600) return;
+    if (e.timeStamp - lastPress < 600) return; // the second click of a double click on the button
     core.activate(at(e).x);
   });
 

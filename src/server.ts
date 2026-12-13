@@ -67,10 +67,12 @@ const mode = (): FeedMode => fallback?.mode ?? MODE;
 
 let status: FeedStatus = { state: feed.state, detail: '' };
 const recent: number[] = []; // receive times of the last 10 s of ticks
+let lastTickAt = 0; // when the feed last delivered a tick (ms); 0 = never
 
 function onTick(tick: Tick): void {
   hub.onTick(tick, store.applyTick(tick));
   recent.push(tick.rt);
+  lastTickAt = Date.now();
 }
 
 // Many ticks at once: 2,000 per turn of the event loop, so clients keep getting
@@ -114,7 +116,16 @@ function health() {
   };
 }
 
-const statusMessage = () => ({ type: 'status', mode: mode(), state: status.state, tps: ticksPerSec(), clients: hub.clients.size });
+// Also the heartbeat, sent to every browser every HEARTBEAT_MS. last_tick is
+// when the feed last delivered a tick and silent_ms how long ago that was on
+// this server's clock, so a browser can tell "the market is quiet" (heartbeats
+// arrive, silent_ms small) from "the upstream stopped" (heartbeats arrive,
+// silent_ms grows) from "the server is gone" (no heartbeats).
+const HEARTBEAT_MS = 2000;
+const statusMessage = () => ({
+  type: 'status', mode: mode(), state: status.state, tps: ticksPerSec(), clients: hub.clients.size,
+  now: Date.now(), last_tick: lastTickAt || null, silent_ms: lastTickAt ? Math.max(0, Date.now() - lastTickAt) : null,
+});
 
 feed.on('tick', onTick);
 feed.on('status', (s: FeedStatus) => {
@@ -159,8 +170,12 @@ const server = http.createServer(async (req, res) => {
     if (api(req, res, url)) return;
     const file = path.join(DIST, url.pathname === '/' ? 'index.html' : url.pathname);
     if (!file.startsWith(DIST)) throw new Error('outside dist');
-    const body = await readFile(file);
-    res.writeHead(200, { 'content-type': TYPES[path.extname(file)] ?? 'application/octet-stream', 'cache-control': 'no-cache' });
+    let body: Buffer | string = await readFile(file);
+    const html = file.endsWith('.html');
+    // The page preloads the first symbol's candles; the HTML is written for BTC/USD.
+    if (file === path.join(DIST, 'index.html') && SYMBOLS[0] !== 'BTC/USD') body = body.toString().replaceAll('symbol=BTC%2FUSD', `symbol=${encodeURIComponent(SYMBOLS[0])}`);
+    // no-transform: asks any proxy or CDN in between not to rewrite the page (for example to inject scripts).
+    res.writeHead(200, { 'content-type': TYPES[path.extname(file)] ?? 'application/octet-stream', 'cache-control': html ? 'no-cache, no-transform' : 'no-cache' });
     res.end(body);
   } catch {
     res.writeHead(404, { 'content-type': 'application/json' });
@@ -173,7 +188,7 @@ wss.on('connection', (ws) => {
   hub.add(ws);
   ws.send(JSON.stringify(statusMessage()));
 });
-setInterval(() => hub.broadcast(statusMessage()), 1000);
+setInterval(() => hub.broadcast(statusMessage()), HEARTBEAT_MS);
 
 server.listen(PORT, async () => {
   console.log(`[server] http://localhost:${PORT} feed=${MODE} symbols=${SYMBOLS.join(',')}`);

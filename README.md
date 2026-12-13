@@ -1,13 +1,13 @@
 # td-live-charts
 
 A candlestick charting library written from scratch for the Twelve Data hackathon:
-no Chart.js, no Lightweight Charts, no uPlot, no framework. 13 KB gzipped, zero
-runtime dependencies. One TypeScript service reads the Twelve Data WebSocket and
+no Chart.js, no Lightweight Charts, no uPlot, no framework. 13.5 kB gzipped, zero
+runtime dependencies (`npm run size`). One TypeScript service reads the Twelve Data WebSocket and
 feeds the demo.
 
 - **Live demo:** https://tdcharts.mziyo.com (BTC/USD, pill says LIVE, REPLAY or SIM)
 - **Test harness:** https://tdcharts.mziyo.com/examples/harness.html (one button per failure)
-- **Why each choice:** [DECISIONS.md](DECISIONS.md) (16 entries, each with what was rejected). Research: [RESEARCH.md](RESEARCH.md). Brief: [BRIEF.md](BRIEF.md).
+- **Why each choice:** [DECISIONS.md](DECISIONS.md) (19 entries, each with what was rejected). Research: [RESEARCH.md](RESEARCH.md). Brief: [BRIEF.md](BRIEF.md).
 
 ## Quick start
 
@@ -48,24 +48,29 @@ A full typed example with the feed adapter and the headless chart is
 | Method | What it does |
 |---|---|
 | `createChart(container, options)` | A chart on a canvas inside `container`. |
-| `createHeadlessChart(options)` | The same chart with no DOM, plus `buildScene(width, height)` (the draw commands for a frame) and `panBy`, `zoomBy`, `scrollToLive`, `setCrosshair`, `clearCrosshair`. Runs in Node. |
+| `createHeadlessChart(options)` | The same chart with no DOM, plus `buildScene(width, height)` (the draw commands for a frame) and `panBy`, `zoomBy`, `scrollToLive`, `setCrosshair`, `clearCrosshair`, `press`. Runs in Node. |
 | `setSeries(id, options)` | Adds a series (`type: 'candles' \| 'line'`) or changes its options. |
 | `setHistory(id, candles, { timeframe?, merge? })` | Sets history for the shown timeframe; `merge: true` merges instead (reconnect refetch). |
 | `update(id, tickOrCandle)` | One live update; returns `appended`, `updated`, `merged`, `inserted`, `duplicate`, `dropped` or `invalid`. |
 | `setTimeframe(tf)` | `1m`, `5m`, `15m`, `1h`, `4h`, `1D`. Fires `timeframe`; load that timeframe's history then. Live updates keep aggregating into whatever is shown. |
-| `setXray(time \| null)` | Opens the candle containing `time` to show its 1-minute candles; `null` closes. Returns false if there is nothing to open. |
+| `setXray(time \| null)` | Opens the candle containing `time` to show its 1-minute candles; `null` closes. Returns false if there is nothing to open: the 1m timeframe, no candle there, or a candle older than the 1-minute detail kept (the readout then says "1-minute detail is kept for 2 days"). |
+| `heartbeat(silentMs)` | The source is alive and its upstream last had data `silentMs` ago. Feeds the stale check; `connectFeed` calls it from your server's heartbeat. |
 | `resize(width?, height?)` | Fixed size, or refit to the container. The chart also follows its container by itself. |
-| `on(event, fn)` / `off(event, fn)` | `update`, `timeframe`, `range`, `crosshair`, `revision`, `gap`, `stale`, `xray`, `destroy`. |
+| `on(event, fn)` / `off(event, fn)` | `update`, `timeframe`, `range`, `crosshair`, `revision`, `gap`, `stale`, `xray`, `frame`, `destroy`. |
 | `getState()` | Frozen snapshot: timeframe, visible range, crosshair, `integrity`, `xray`, per-series counters and gaps. Never the series. |
 | `destroy()` | Removes the canvas and every listener, observer, frame and timer. Safe to call twice; later calls to the chart do nothing. |
 
 Options: `timeframe`, `maxCandles` (5000), `barSpacing`, `theme`, `honestData` (true),
-`staleAfterMs` (5000), `loadDetail`, `detailUnavailableText`, `timers`.
+`staleAfterMs` (15000), `loadDetail`, `detailFrom` (2 days ago), `detailUnavailableText`, `timers`.
 
 Input, built in: drag pans, wheel zooms at the cursor (shift + wheel pans), double
-click opens a candle (X-ray). Touch: one finger pans, two pinch, long press shows
+click opens a candle (X-ray) and means nothing else on any timeframe. When the view
+is not on the newest candle a **Latest →** button appears at the bottom right of
+the plot; click it, or press `End`, to go back. Touch: one finger pans, two pinch, long press shows
 the crosshair, double tap opens a candle. Keys with focus: arrows pan and zoom,
-`End` goes to the newest candle, `1`-`6` pick the timeframe, `Esc` closes the X-ray.
+plus and minus zoom, `End` goes to the newest candle, `1`-`6` pick the timeframe,
+`Esc` closes the X-ray. The canvas is focusable (`role="img"`, `tabindex="0"`), its
+`aria-label` names these controls, and keyboard focus draws an outline.
 
 `connectFeed(chart, options)` (optional, `lib/feed/`) connects a WebSocket with
 reconnect, backoff and jitter, and refetches and merges history after a reconnect.
@@ -82,7 +87,7 @@ continuous trading; a candle that changes after it closed changes silently.
 Here:
 - A missing interval is an empty, hatched slot. The crosshair over it reads "No data, 3 min (12:03 to 12:05 UTC)".
 - A closed candle that a late update or a refetch changes keeps a dashed ghost of its old shape and a dot. The readout says "Revised 14:03:12, high 101.20 -> 101.50 (late update)". The last 500 are in a log; `on('revision')` reports each.
-- No update for `staleAfterMs`: the last-price line turns grey and dashed and the pill reads `STALE 9s`. (Not claimed as research-backed; RESEARCH.md says why.)
+- Upstream silent for `staleAfterMs` (15 s): the last-price line turns grey and dashed and the pill reads `STALE 15s`. The server sends every browser a heartbeat every 2 s with the time of its last upstream tick, so a quiet market (heartbeats arrive, last tick recent) is not called stale, and a lost server (no heartbeat for 6 s) reads `RECONNECTING` instead. Decision [17](DECISIONS.md#17-stale-means-the-upstream-is-silent-reconnecting-means-the-server-is). (Not claimed as research-backed; RESEARCH.md says why.)
 - `getState().integrity` has the counts. Decision [11](DECISIONS.md#11-original-feature-a-honest-data).
 
 **B. Candle X-ray.** A 1h candle with a long wick does not say whether the spike
@@ -90,8 +95,10 @@ came first or last, and switching to 1m to find out loses your place. Double
 click (or double tap) the candle: its slot widens in place and shows the sixty
 1-minute candles inside it, on the same price scale. The readout answers the
 question: "High 48145.33 at 03:32, low 47949.30 at 03:55: the high came first.
-60/60 min." Missing minutes are hatched (that is A). On the live candle, new
-minutes appear as they arrive. The view does not move, so closing restores the
+60/60 min." Missing minutes are hatched (that is A). A candle older than the
+1-minute detail kept is not opened: hatch means missing data, and that is not
+missing data, so the readout says "1-minute detail is kept for 2 days" and
+nothing widens. On the live candle, new minutes appear as they arrive. The view does not move, so closing restores the
 exact picture. Decision [12](DECISIONS.md#12-original-feature-b-candle-x-ray).
 
 To see them in one minute: open the [harness](https://tdcharts.mziyo.com/examples/harness.html)
@@ -125,11 +132,24 @@ and press **Late tick**, **5 min gap**, **Pause feed**, **X-ray**.
  src/   demo server: Twelve Data WebSocket + REST -> candle store -> hub -> browsers; REST API
 ```
 
+Size, measured by `npm run size` (minified, gzip level 9):
+
+```
+lib/core (no DOM: data, scales, scene)    10.3 kB gzipped  (27.9 kB minified)
+whole library (core + canvas + feed)      13.3 kB gzipped  (35.1 kB minified)
+dist/tdcharts.js (IIFE, one <script>)     13.5 kB gzipped  (35.6 kB minified)
+runtime dependencies: 0
+```
+
+The dependency count is taken from the library's own import statements; the
+packages in `package.json` (`ws`, `tsx`, `esbuild`, `typescript`) run the demo
+server and the build, and none of them is in the bundle.
+
 ## Where each judging criterion lives
 
 | Criterion | Where | Proof |
 |---|---|---|
-| Live feed, scales, edge cases | [lib/core/store.ts](lib/core/store.ts) and [docs/UPDATE-RULES.md](docs/UPDATE-RULES.md) (what happens to every kind of update); [timescale.ts](lib/core/timescale.ts), [pricescale.ts](lib/core/pricescale.ts); reconnect in [lib/feed/index.ts](lib/feed/index.ts) | `test/core-store.test.ts`, `core-scales.test.ts`, `core-view.test.ts`; harness buttons: 100 duplicates, late tick, too-old tick, gap, reconnect, 100k burst |
+| Live feed, scales, edge cases | [lib/core/store.ts](lib/core/store.ts) and [docs/UPDATE-RULES.md](docs/UPDATE-RULES.md) (what happens to every kind of update); [timescale.ts](lib/core/timescale.ts), [pricescale.ts](lib/core/pricescale.ts); reconnect in [lib/feed/index.ts](lib/feed/index.ts) | `test/core-store.test.ts`, `core-scales.test.ts`, `core-view.test.ts`, `feed.test.ts`; harness buttons: 100 duplicates, late tick, too-old tick, gap, reconnect, 100k burst |
 | API, integration, cleanup | [lib/index.ts](lib/index.ts) (the whole public surface, 96 lines); [examples/](examples/) for vanilla JS, embedded, TypeScript; touch in [lib/canvas/input.ts](lib/canvas/input.ts); [disposables.ts](lib/canvas/disposables.ts) | `test/destroy.test.ts`; the harness counts listeners, frames, timers and observers after `destroy()` and shows 0 |
 | Architecture, portability | `lib/core/` has its own tsconfig without DOM types, so a DOM call in it does not compile; the painter is 52 lines | [docs/PORTING.md](docs/PORTING.md): the core to Dart/Flutter; every test runs headless in Node |
 | Product judgment, original features | [RESEARCH.md](RESEARCH.md), features A and B above | `test/honest.test.ts`, `test/xray.test.ts`, the harness |
@@ -182,6 +202,7 @@ production caches `.js` and `.css` for 4 hours.
 ## Not done
 
 - **One X-ray at a time, on the first series.** Its loading bar does not animate.
+- **The Latest button is drawn on the canvas,** so a screen reader does not announce it; the `End` key does the same and is named in the canvas label.
 - **Touch was tested with Chrome's emulated touch** at phone size, not on a real phone.
 - **The fallback has not fired in production.** It is tested with fake feeds and was run locally without a key (pill went from "live: down" to REPLAY); the switch back to live is covered only by the unit test.
 - **The shipped recording has BTC/USD and EUR/USD only** (6 minutes, looped). During a fallback, a symbol that is not in the recording (ETH/USD in production) shows an empty chart, unless the server recorded its own ticks with `RECORD=1`.

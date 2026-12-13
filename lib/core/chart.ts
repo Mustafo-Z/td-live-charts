@@ -2,7 +2,7 @@
 // renderer or an input device does goes through this class, so it runs the
 // same in a browser, in Node tests, or behind another renderer.
 import { priceAtY } from './pricescale.ts';
-import { Scene, buildScene, type SceneInput, type SceneSeries } from './scene.ts';
+import { Scene, buildScene, latestButton, type SceneInput, type SceneSeries } from './scene.ts';
 import { Series } from './series.ts';
 import { clampView, pan, retime, slotAtX, zoomAt, type TimeView } from './timescale.ts';
 import { DEFAULT_THEME, TIMEFRAMES, type Candle, type ChartEvents, type ChartOptions, type ChartState, type Integrity, type Revision, type SeriesOptions, type Theme, type Timers, type Update, type UpdateResult, type XrayState } from './types.ts';
@@ -49,13 +49,17 @@ export class ChartCore {
   #timers: Timers;
   #staleAfter: number;
   #staleTimer: unknown = null;
-  #lastUpdateAt = 0; // 0: no update yet, so nothing to be stale about
+  #lastUpdateAt = 0; // when the upstream last had data; 0: nothing heard yet, so nothing to be stale about
   #stale = false;
   // The opened candle (X-ray): its 1-minute candles live here, not in the series.
   #xray: { id: string; time: number; status: XrayState['status']; detail: SeriesStore } | null = null;
   #xrayLoad = 0; // number of the latest loadDetail call; older results are ignored
   #loadDetail: ChartOptions['loadDetail'];
   #unavailableText: string;
+  #detailFrom: () => number;
+  #notice: string | null = null; // one line in the readout, e.g. why a candle did not open
+  #loaded = false; // some data has arrived; until then the plot says "Loading history"
+  #latest = { x: 0, y: 0, w: 0, h: 0 }; // the "Latest" button, as last drawn
 
   // onInvalidate: called whenever the next frame would differ from the last.
   constructor(options: ChartOptions = {}, onInvalidate: () => void = () => {}) {
@@ -67,9 +71,10 @@ export class ChartCore {
     this.#invalidate = onInvalidate;
     this.#honest = options.honestData ?? true;
     this.#timers = options.timers ?? defaultTimers();
-    this.#staleAfter = options.staleAfterMs ?? 5000;
+    this.#staleAfter = options.staleAfterMs ?? 15_000;
     this.#loadDetail = options.loadDetail;
     this.#unavailableText = options.detailUnavailableText ?? '1-minute detail is kept for 2 days';
+    this.#detailFrom = options.detailFrom ?? (() => this.#timers.now() / 1000 - 2 * 86400);
   }
 
   // ---- data ----
@@ -95,6 +100,7 @@ export class ChartCore {
   setHistory(id: string, candles: readonly Candle[], opts: { timeframe?: string; merge?: boolean } = {}): boolean {
     if (this.#destroyed) return false; // a late fetch or socket message after destroy() is not an error
     const s = this.#need(id);
+    this.#loaded = true;
     const interval = opts.timeframe ? intervalOf(opts.timeframe) : this.#view.interval;
     const ok = this.#follow(() => s.setHistory(candles, interval, opts.merge ?? false, this.#timers.now()));
     if (ok && !opts.merge && interval === this.#view.interval) this.#clamp(); // keep some of the new history on screen
@@ -106,6 +112,7 @@ export class ChartCore {
   update(id: string, u: Update): UpdateResult {
     if (this.#destroyed) return 'dropped';
     const s = this.#need(id);
+    this.#loaded = true;
     const k = s.shown;
     const lastBefore = k.length ? k.time[k.length - 1] : NaN;
     const result = this.#follow(() => s.update(u, this.#honest ? this.#timers.now() : 0));
@@ -114,7 +121,6 @@ export class ChartCore {
     const xr = this.#xray;
     if (xr && xr.id === id && result !== 'invalid' && u.time >= xr.time && u.time < xr.time + this.#view.interval) {
       xr.detail.apply(u);
-      if (xr.status === 'unavailable' || xr.status === 'failed') xr.status = 'ready';
     }
     if (this.#honest) {
       this.#heard();
@@ -129,6 +135,15 @@ export class ChartCore {
     return result;
   }
 
+  // The source is alive, and its upstream last had data `silentMs` ago. A feed
+  // adapter calls this from the server's heartbeat, so a quiet market (recent
+  // tick, nothing new) and a dead upstream (old tick) can be told apart even
+  // when no update() arrives. Without heartbeats, only update() counts.
+  heartbeat(silentMs = 0): void {
+    if (this.#destroyed || !this.#honest || !(silentMs >= 0)) return;
+    this.#heard(this.#timers.now() - silentMs);
+  }
+
   // ---- view ----
 
   // Keeps the time at anchorX in place. Default: where the pointer last was on
@@ -137,6 +152,7 @@ export class ChartCore {
     const interval = intervalOf(timeframe);
     if (timeframe === this.#timeframe) return;
     const following = this.#following();
+    this.#notice = null;
     this.setXray(null); // an opened candle belongs to the timeframe it was opened on
     const x = anchorX ?? this.#lastX ?? this.#plotWidth();
     this.#timeframe = timeframe;
@@ -157,6 +173,7 @@ export class ChartCore {
   }
 
   panBy(dx: number): void {
+    this.#notice = null;
     pan(this.#view, dx);
     this.#clamp();
     this.#rangeChanged();
@@ -164,6 +181,7 @@ export class ChartCore {
 
   zoomBy(factor: number, anchorX = this.#plotWidth()): void {
     const following = this.#following();
+    this.#notice = null;
     zoomAt(this.#view, this.#plotWidth(), anchorX, factor);
     // Zooming while on the live edge keeps the newest candle where it is.
     if (following && anchorX >= this.#plotWidth()) this.#view.right = this.#endSlot() + RIGHT_PAD;
@@ -172,6 +190,7 @@ export class ChartCore {
   }
 
   scrollToLive(): void {
+    this.#notice = null;
     this.#view.right = this.#endSlot() + RIGHT_PAD;
     this.#rangeChanged();
   }
@@ -193,7 +212,8 @@ export class ChartCore {
   // Opens the candle that contains `time` to show its 1-minute candles, or
   // closes the open one (null). Only the drawing changes: the view (range, bar
   // spacing) is not touched, so closing puts every candle back where it was.
-  // Returns false if there is nothing to open: the 1m timeframe, or no candle there.
+  // Returns false if there is nothing to open: the 1m timeframe, no candle there,
+  // or a candle older than the 1-minute detail the host keeps (the readout says so).
   setXray(time: number | null): boolean {
     if (this.#destroyed) return false;
     if (time === null) {
@@ -209,24 +229,38 @@ export class ChartCore {
     if (id === undefined || !series || interval <= MINUTE || !(time === time)) return false;
     const { from, to } = detailRange(time, interval);
     if (series.shown.indexOf(from) < 0) return false;
+    if (from < this.#detailFrom()) {
+      // Not missing data, just detail nobody keeps: say so instead of opening an empty slot.
+      if (this.#xray) this.setXray(null);
+      this.#say(this.#unavailableText);
+      return false;
+    }
     const detail = new SeriesStore(MINUTE, interval / MINUTE);
     // Live 1-minute candles the chart already holds for this window.
     const base = series.base.candles;
     if (series.base.interval === MINUTE) {
       for (let i = base.lowerBound(from); i < base.length && base.time[i] < to; i++) detail.applyCandle(base.get(i));
     }
+    if (!this.#loadDetail && !detail.candles.length) return false;
+    this.#notice = null;
     const xr = (this.#xray = { id, time: from, status: 'loading' as XrayState['status'], detail });
     const load = ++this.#xrayLoad;
-    const done = (status: XrayState['status'], candles?: readonly Candle[]) => {
+    const done = (empty: string, candles?: readonly Candle[]) => {
       // Closed, reopened elsewhere or destroyed while loading: the result is dropped.
       if (this.#destroyed || load !== this.#xrayLoad || this.#xray !== xr) return;
       // Loaded candles go under the live ones: a minute the chart already built stays.
       if (candles) for (const c of candles) if (c.time >= from && c.time < to && detail.candles.indexOf(detail.bucket(c.time)) < 0) detail.applyCandle(c);
-      xr.status = detail.candles.length ? 'ready' : status;
+      if (!detail.candles.length) {
+        // Nothing to show: close again and say why, rather than leave an empty slot open.
+        this.setXray(null);
+        this.#say(empty);
+        return;
+      }
+      xr.status = 'ready';
       this.#emit('xray', this.#xrayState());
       this.#invalidate();
     };
-    if (!this.#loadDetail) done('unavailable');
+    if (!this.#loadDetail) done('');
     else {
       this.#emit('xray', this.#xrayState());
       this.#invalidate();
@@ -236,22 +270,41 @@ export class ChartCore {
       } catch {
         pending = Promise.reject();
       }
-      pending.then((candles) => done('unavailable', Array.isArray(candles) ? candles : []), () => done('failed'));
+      pending.then((candles) => done(this.#unavailableText, Array.isArray(candles) ? candles : []), () => done('1-minute detail could not be loaded'));
     }
     return true;
   }
 
-  // A double click or double tap at x: on 1m, back to the newest candle; above
-  // 1m, open the candle there, or close the open one.
+  // A double click or double tap at x means one thing everywhere: open the
+  // candle there, or close the open one. On 1m there is nothing to open.
   activate(x: number): void {
-    if (this.#view.interval <= MINUTE) this.scrollToLive();
-    else if (this.#xray) this.setXray(null);
+    if (this.#xray) this.setXray(null);
     else this.setXray(Math.floor(this.#slotAt(x)) * this.#view.interval);
+  }
+
+  // True if (x, y) is on the "Latest" button, which is drawn while the view is not following.
+  overButton(x: number, y: number): boolean {
+    const b = this.#latest;
+    return b.w > 0 && !this.#following() && x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h;
+  }
+
+  // A click or tap. Returns true if it pressed the "Latest" button (back to the newest candle).
+  press(x: number, y: number): boolean {
+    if (!this.overButton(x, y)) return false;
+    this.scrollToLive();
+    return true;
+  }
+
+  // The canvas host calls this after painting a frame.
+  painted(): void {
+    if (!this.#listeners.get('frame')?.size) return;
+    this.#emit('frame', { timeframe: this.#timeframe, candles: this.#series.values().next().value?.shown.length ?? 0 });
   }
 
   // Escape: closes the opened candle first, then hides the crosshair.
   dismiss(): void {
-    if (this.#xray) this.setXray(null);
+    if (this.#notice) this.#say(null);
+    else if (this.#xray) this.setXray(null);
     else this.clearCrosshair();
   }
 
@@ -262,7 +315,11 @@ export class ChartCore {
     this.#height = height;
     const first = this.#series.values().next().value;
     const title = [first?.options.label, this.#timeframe].filter(Boolean).join(' · ');
-    return buildScene({ width, height, theme: this.#theme, view: this.#view, series: this.#sceneSeries, crosshair: this.#crosshair, title, honest: this.#honest, stale: this.#stale, xray: this.#xrayInput() }, this.#scene);
+    const latest = this.#placed && !this.#following() && this.#endSlot() > -Infinity;
+    const scene = buildScene({ width, height, theme: this.#theme, view: this.#view, series: this.#sceneSeries, crosshair: this.#crosshair, title, honest: this.#honest, stale: this.#stale, xray: this.#xrayInput(), notice: this.#notice, loading: !this.#loaded, latest }, this.#scene);
+    latestButton(scene.plotWidth, scene.plotHeight, this.#latest);
+    if (!latest) this.#latest.w = 0;
+    return scene;
   }
 
   // A copy of the chart's state. It holds no candles except the last one.
@@ -334,7 +391,7 @@ export class ChartCore {
   #xrayInput(): SceneInput['xray'] {
     const xr = this.#xray;
     if (!xr) return null;
-    return { time: xr.time, status: xr.status, detail: xr.detail.candles, expected: this.#xrayExpected(), slots: this.#view.interval / MINUTE, unavailableText: this.#unavailableText };
+    return { time: xr.time, status: xr.status, detail: xr.detail.candles, expected: this.#xrayExpected(), slots: this.#view.interval / MINUTE };
   }
 
   #xrayState(): Readonly<XrayState> | null {
@@ -367,16 +424,22 @@ export class ChartCore {
     return this.#stale ? Math.floor((this.#timers.now() - this.#lastUpdateAt) / 1000) : 0;
   }
 
-  // An update arrived. One timer at most is ever waiting: it is not re-armed
-  // per update, it checks the time of the last update when it fires.
-  #heard(): void {
-    this.#lastUpdateAt = this.#timers.now();
-    if (this.#stale) {
+  #say(text: string | null): void {
+    this.#notice = text || null;
+    this.#invalidate();
+  }
+
+  // The upstream had data at `at` (default: now, an update arrived). One timer
+  // at most is ever waiting: it is not re-armed per update, it checks the time
+  // of the last data when it fires.
+  #heard(at = this.#timers.now()): void {
+    this.#lastUpdateAt = Math.max(this.#lastUpdateAt, at);
+    if (this.#stale && this.#timers.now() - this.#lastUpdateAt < this.#staleAfter) {
       this.#stale = false;
       this.#emit('stale', { stale: false, seconds: 0 });
       this.#invalidate();
     }
-    if (this.#staleTimer === null) this.#staleTimer = this.#timers.set(() => this.#checkStale(), this.#staleAfter);
+    if (this.#staleTimer === null) this.#staleTimer = this.#timers.set(() => this.#checkStale(), Math.max(0, this.#staleAfter - (this.#timers.now() - this.#lastUpdateAt)));
   }
 
   #checkStale(): void {

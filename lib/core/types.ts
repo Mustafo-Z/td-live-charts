@@ -61,7 +61,7 @@ export interface XrayState {
   time: number;
   from: number;
   to: number;
-  status: 'loading' | 'ready' | 'unavailable' | 'failed';
+  status: 'loading' | 'ready';
   minutes: number; // 1-minute candles present
   expected: number; // 1-minute slots covered (so far, for the live candle)
   high: number | null;
@@ -112,15 +112,20 @@ export interface ChartOptions {
   theme?: Partial<Theme>;
   // Honest data: hatch gaps, record and draw revisions, flag a stale feed. Default true.
   honestData?: boolean;
-  // Stale after this long without any update. Set it to about 3x the expected
-  // gap between updates. Default 5000 (about one event a second).
+  // Stale after the upstream has been silent this long: no update(), and no
+  // heartbeat() reporting a more recent tick. Default 15000. Ticks come in
+  // bursts, so a few quiet seconds are a quiet market, not a stale feed.
   staleAfterMs?: number;
   timers?: Timers; // default: Date.now and setTimeout
   // Candle X-ray: returns the 1-minute candles with from <= time < to (UNIX
   // seconds). The chart never fetches anything itself. An empty result means
   // the detail is not available.
   loadDetail?: (seriesId: string, from: number, to: number) => Promise<readonly Candle[]>;
-  // Shown when loadDetail returns nothing. Default "1-minute detail is kept for 2 days".
+  // Start (UNIX seconds) of the oldest minute loadDetail can return. A candle
+  // that begins before it is not opened: setXray returns false and the readout
+  // shows detailUnavailableText. Default: 2 days before now.
+  detailFrom?: () => number;
+  // Shown for a candle older than detailFrom, or when loadDetail returns nothing. Default "1-minute detail is kept for 2 days".
   detailUnavailableText?: string;
 }
 
@@ -152,6 +157,8 @@ export interface ChartEvents {
   gap: { id: string; from: number; to: number; count: number }; // first and last missing interval start
   stale: { stale: boolean; seconds: number }; // repeats every second while stale
   xray: Readonly<XrayState> | null;
+  // After each painted frame (canvas chart only). candles: how many the first series holds.
+  frame: { timeframe: string; candles: number };
   destroy: undefined;
 }
 

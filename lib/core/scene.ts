@@ -90,6 +90,9 @@ export interface SceneInput {
   honest?: boolean; // hatch gaps, mark revisions
   stale?: boolean; // the feed has gone quiet
   xray?: SceneXray | null; // the opened candle
+  notice?: string | null; // one line in the readout, e.g. why a candle did not open
+  loading?: boolean; // no data has arrived yet
+  latest?: boolean; // the view is not on the newest candle: draw the "Latest" button
 }
 
 export interface SceneXray {
@@ -98,7 +101,6 @@ export interface SceneXray {
   detail: Columns; // its 1-minute candles
   expected: number; // 1-minute slots it covers so far
   slots: number; // 1-minute slots in the whole candle
-  unavailableText: string;
 }
 
 // Set for the length of one buildScene call: where the opened candle bends x.
@@ -253,7 +255,26 @@ export function buildScene(input: SceneInput, out: Scene): Scene {
     out.text(8, 14, input.title, theme.text, 'left', size + 1, true);
   }
   if (xray) notes(out, xrayText(xray, stats ?? xrayStats(xray.detail, xray.time, xray.expected), Math.max(d, 2)), noteY, plotW, theme.xray, size);
+  else if (input.notice) notes(out, input.notice, noteY, plotW, theme.xray, size);
+  if (input.loading && !(main && main.length)) out.text(plotW / 2, plotH / 2, 'Loading history...', theme.text, 'center', size + 1);
+  if (input.latest) {
+    const b = latestButton(plotW, plotH, BUTTON);
+    out.rect(b.x, b.y, b.w, b.h, theme.axis);
+    out.text(b.x + b.w / 2, b.y + b.h / 2, LATEST_TEXT, '#ffffff', 'center', size, true);
+  }
   WARP = null;
+  return out;
+}
+
+// The "Latest" button: bottom right of the plot, shown while the view is not
+// on the newest candle. Returned in CSS pixels so a host can hit-test it.
+const LATEST_TEXT = 'Latest \u2192';
+const BUTTON = { x: 0, y: 0, w: 0, h: 0 };
+export function latestButton(plotW: number, plotH: number, out: { x: number; y: number; w: number; h: number }): { x: number; y: number; w: number; h: number } {
+  out.w = 76;
+  out.h = 26;
+  out.x = Math.max(0, plotW - out.w - 10);
+  out.y = Math.max(0, plotH - out.h - 10);
   return out;
 }
 
@@ -353,8 +374,8 @@ function drawXrayBody(out: Scene, xray: SceneXray, parent: Columns, pi: number, 
   const xOfMinute = (t: number) => A + ((t - xray.time) / MINUTE) * mw;
   out.rect(A, 0, B - A, plotH, theme.xrayFill);
 
-  // Missing minutes, up to the newest one expected.
-  const end = xray.time + stats.expected * MINUTE;
+  // Missing minutes, up to the newest one expected. Not while loading: they are not known to be missing yet.
+  const end = xray.status === 'loading' ? xray.time : xray.time + stats.expected * MINUTE;
   let t = xray.time;
   for (let i = k.lowerBound(xray.time); t < end; i++) {
     const next = i < k.length && k.time[i] < end ? k.time[i] : end;
@@ -404,10 +425,8 @@ function drawXrayBody(out: Scene, xray: SceneXray, parent: Columns, pi: number, 
 }
 
 // "High 101.80 at 14:47, low 100.90 at 14:12: the low came first. 58/60 min."
-export function xrayText(xray: Pick<SceneXray, 'status' | 'unavailableText'>, st: XrayStats, decimals: number): string {
-  if (!st.minutes) {
-    return xray.status === 'loading' ? 'Loading 1-minute detail...' : xray.status === 'failed' ? '1-minute detail could not be loaded' : xray.unavailableText;
-  }
+export function xrayText(xray: Pick<SceneXray, 'status'>, st: XrayStats, decimals: number): string {
+  if (!st.minutes) return 'Loading 1-minute detail...';
   const order = st.first === 'same' ? 'both in the same minute' : `the ${st.first} came first`;
   const loading = xray.status === 'loading' ? ' Loading...' : '';
   return `High ${st.high.toFixed(decimals)} at ${formatClock(st.highTime)}, low ${st.low.toFixed(decimals)} at ${formatClock(st.lowTime)}: ${order}. ${st.minutes}/${st.expected} min.${loading}`;

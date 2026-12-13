@@ -240,3 +240,60 @@ test('readout: hovering a gap says how long it is; hovering a revised candle say
   chart.setCrosshair(xOf(T + 7 * 60), 100);
   assert.ok(texts(chart.buildScene(800, 400)).some((t: string) => t.startsWith('Revised 14:03:12, high 101.00 -> 103.00')));
 });
+
+test('stale: a 7 s quiet gap is a quiet market, not a stale feed (default 15 s)', () => {
+  const c = clock();
+  const chart = createHeadlessChart({ timers: c.timers });
+  chart.setSeries('p');
+  const seen: string[] = [];
+  chart.on('stale', (e) => seen.push(`${e.stale}:${e.seconds}`));
+  chart.update('p', { time: T, price: 100 });
+  c.advance(7000);
+  assert.equal(chart.getState().integrity.stale, false, '7 s without a tick');
+  assert.deepEqual(seen, []);
+  chart.update('p', { time: T + 7, price: 100.1 }); // the burst after the quiet gap
+  c.advance(7000);
+  c.advance(7000);
+  assert.equal(chart.getState().integrity.stale, false, '14 s after the last tick');
+  c.advance(1000);
+  assert.equal(chart.getState().integrity.stale, true, '15 s after the last tick');
+  assert.equal(seen[0], 'true:15');
+  chart.destroy();
+});
+
+test('stale: heartbeats carry how long the upstream has been silent', () => {
+  const c = clock();
+  const chart = createHeadlessChart({ timers: c.timers });
+  chart.setSeries('p');
+  const seen: boolean[] = [];
+  chart.on('stale', (e) => { if (seen.at(-1) !== e.stale) seen.push(e.stale); });
+  const line = () => { const s = chart.buildScene(800, 400); return s.commands.slice(0, s.count).some((k) => k.kind === 'line' && k.color === '#6e7681' && k.dash > 0); };
+  chart.setHistory('p', [0, 1, 2].map((i) => ({ time: T + i * 60, open: 100, high: 101, low: 99, close: 100 })));
+
+  // The server is alive and the upstream ticked 7 s ago: not stale, however long that goes on.
+  for (let i = 0; i < 20; i++) { chart.heartbeat(7000); c.advance(2000); }
+  assert.equal(chart.getState().integrity.stale, false);
+
+  // Heartbeats keep coming but the upstream's last tick gets older: stale at 15 s, with no update() at all.
+  for (const silent of [9000, 11000, 13000]) { chart.heartbeat(silent); c.advance(2000); }
+  assert.equal(chart.getState().integrity.stale, true);
+  assert.equal(chart.getState().integrity.staleSeconds, 15);
+  assert.equal(line(), true, 'the last-price line is dashed and grey');
+
+  // A heartbeat that still reports an old tick does not clear it; one that reports a recent tick does.
+  chart.heartbeat(17000);
+  assert.equal(chart.getState().integrity.stale, true);
+  chart.heartbeat(500);
+  assert.equal(chart.getState().integrity.stale, false);
+  assert.equal(line(), false);
+  assert.deepEqual(seen, [true, false]);
+
+  // Heartbeats stop (the server is gone): the last known tick ages on the chart's own clock.
+  c.advance(14000);
+  assert.equal(chart.getState().integrity.stale, false);
+  c.advance(1000);
+  assert.equal(chart.getState().integrity.stale, true);
+  chart.destroy();
+  chart.heartbeat(0); // after destroy: nothing
+  assert.equal(c.pending.size, 0);
+});

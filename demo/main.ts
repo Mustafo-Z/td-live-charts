@@ -13,7 +13,20 @@ let feed: Feed | undefined;
 let timeframe = '1m';
 let server = { mode: '', state: '', tps: 0, clients: 0 };
 let socketOpen = false;
-let staleSeconds = 0; // from the chart's 'stale' event; 0 = updates are arriving
+let everOpen = false;
+let staleSeconds = 0; // from the chart's 'stale' event; 0 = the upstream has had data in the last 15 s
+// Measured, not estimated: ms from navigation start to the first painted frame
+// that has candles, and from a timeframe click to the first painted frame
+// after that timeframe's history arrived.
+let firstCandleMs: number | null = null;
+let switchMs: number | null = null;
+let switching: { tf: string; t0: number; ready: boolean } | null = null;
+
+// The candles request the HTML preloads, so it is already on its way (or done) when this script runs.
+const preload = document.querySelector<HTMLLinkElement>('link[rel="preload"][as="fetch"]');
+const preloadUrl = preload ? new URL(preload.href) : null;
+let early: { key: string; body: Promise<any> } | null = null;
+const historyUrl = (symbol: string, tf: string) => `/api/candles?${new URLSearchParams({ symbol, interval: SERVER_INTERVAL[tf], limit: '1500' })}`;
 
 function open(symbol: string): void {
   // Switching symbol tears the chart down and builds a new one, which also
@@ -31,6 +44,10 @@ function open(symbol: string): void {
   });
   chart.setSeries('price', { type: 'candles', label: symbol });
   if (DEBUG) (window as any).__chart = chart; // ?debug=1 only: lets a test script read getState()
+  chart.on('frame', (f) => {
+    if (firstCandleMs === null && f.candles > 0) { firstCandleMs = Math.round(performance.now()); showStats(); }
+    if (switching?.ready && f.timeframe === switching.tf) { switchMs = Math.round(performance.now() - switching.t0); switching = null; showStats(); }
+  });
   chart.on('timeframe', (e) => { timeframe = e.timeframe; showTimeframe(); });
   staleSeconds = 0;
   chart.on('stale', (e) => { staleSeconds = e.stale ? Math.max(1, e.seconds) : 0; showFeed(); });
@@ -38,13 +55,21 @@ function open(symbol: string): void {
     url: `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`,
     seriesId: 'price',
     history: async (tf, since) => {
-      const q = new URLSearchParams({ symbol, interval: SERVER_INTERVAL[tf], limit: '1500' });
-      if (since !== undefined) q.set('since', String(since));
-      const body = await (await fetch(`/api/candles?${q}`)).json();
+      let url = historyUrl(symbol, tf);
+      let body: any;
+      if (since === undefined && early?.key === url) {
+        body = await early.body.catch(() => null); // the request started before the chart existed
+        early = null;
+      }
+      if (since !== undefined) url += `&since=${since}`;
+      body ??= await (await fetch(url)).json();
+      if (switching?.tf === tf) switching.ready = true;
       return (body.candles ?? []) as Candle[];
     },
+    // The server's status message is its heartbeat: silent_ms is how long its upstream has had no tick.
+    heartbeat: (m: any) => (m.type === 'status' ? m.silent_ms : undefined),
     onOpen: (send) => send({ type: 'sub', symbol, interval: '1min' }),
-    onStatus: (s) => { socketOpen = s === 'open'; showFeed(); },
+    onStatus: (s) => { socketOpen = s === 'open'; everOpen ||= socketOpen; showFeed(); },
     parse: (m: any): Update[] | null => {
       if (m.type === 'status') {
         // The server fell back to replay, or came back to live: its candles were rebuilt, so load them again.
@@ -60,8 +85,8 @@ function open(symbol: string): void {
 // The label comes from the server's feed mode: LIVE, REPLAY or SIM, never guessed here.
 function showFeed(): void {
   const up = socketOpen && (server.mode !== 'live' || server.state === 'live');
-  const stale = up && staleSeconds > 0; // connected, but the chart has heard nothing
-  $('feed').textContent = !socketOpen ? 'reconnecting' : stale ? `STALE ${staleSeconds}s` : up ? server.mode : `live: ${server.state}`;
+  const stale = up && staleSeconds > 0; // the server answers, but its upstream has been silent for 15 s
+  $('feed').textContent = !socketOpen ? (everOpen ? 'reconnecting' : 'connecting') : stale ? `STALE ${staleSeconds}s` : up ? server.mode : `live: ${server.state}`;
   $('feed').className = `pill ${stale ? 'stale' : up ? server.mode : 'down'}`;
 }
 
@@ -72,30 +97,44 @@ function showTimeframe(): void {
 $('tf').innerHTML = Object.keys(TIMEFRAMES).map((tf) => `<button data-tf="${tf}">${tf}</button>`).join('');
 $('tf').addEventListener('click', (e) => {
   const tf = (e.target as HTMLElement).dataset.tf;
-  if (tf) chart?.setTimeframe(tf);
+  if (!tf || !chart) return;
+  if (tf !== timeframe) switching = { tf, t0: performance.now(), ready: false };
+  chart.setTimeframe(tf);
 });
 $('symbol').addEventListener('change', (e) => open((e.target as HTMLSelectElement).value));
 showTimeframe();
 
 // Counters straight from getState(): what the chart did with every update.
-setInterval(() => {
+function showStats(): void {
   const state = chart?.getState();
   const s = state?.series.price;
   if (!state || !s) return;
   const c = s.counters;
   const cell = (label: string, value: string | number) => `<span>${label} <b>${value}</b></span>`;
   $('hud').innerHTML = [
+    cell('first candle', firstCandleMs === null ? '-' : `${firstCandleMs} ms`), cell('timeframe switch', switchMs === null ? '-' : `${switchMs} ms`),
     cell('candles', s.candles), cell('appended', c.appended), cell('updated', c.updated), cell('merged late', c.merged + c.inserted),
     cell('duplicates', c.duplicate), cell('dropped', c.dropped), cell('missing intervals', state.integrity.gaps), cell('revised', state.integrity.revisions),
     cell('server ticks/s', server.tps.toFixed(1)), cell('clients', server.clients),
   ].join('');
-}, 1000);
+}
+setInterval(showStats, 1000);
 
-(async () => {
-  const { symbols } = (await (await fetch('/api/symbols')).json()) as { symbols: string[] };
-  $('symbol').innerHTML = symbols.map((s) => `<option>${s}</option>`).join('');
-  const want = new URLSearchParams(location.search).get('symbol') ?? '';
-  const symbol = symbols.includes(want) ? want : symbols[0];
-  ($('symbol') as HTMLSelectElement).value = symbol;
-  open(symbol);
-})();
+// Nothing waits for anything else: the chart frame is drawn now, the history
+// request is the one the HTML preloaded, the socket opens alongside, and the
+// symbol list fills the menu whenever it arrives.
+const wanted = new URLSearchParams(location.search).get('symbol');
+const first = wanted ?? preloadUrl?.searchParams.get('symbol') ?? 'BTC/USD';
+const firstUrl = historyUrl(first, timeframe);
+// Same URL and same fetch mode as the <link rel="preload">, so the browser hands over that response instead of asking again.
+early = { key: firstUrl, body: fetch(firstUrl).then((r) => r.json()) };
+$('symbol').innerHTML = `<option>${first.replace(/[<&]/g, '')}</option>`;
+open(first);
+fetch('/api/symbols').then((r) => r.json()).then(({ symbols }: { symbols: string[] }) => {
+  const select = $('symbol') as HTMLSelectElement;
+  select.textContent = '';
+  for (const s of symbols) select.append(new Option(s));
+  const symbol = symbols.includes(first) ? first : symbols[0];
+  select.value = symbol;
+  if (symbol !== first) open(symbol); // ?symbol= named one this server does not have
+}).catch(() => {});

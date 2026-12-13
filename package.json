@@ -12,7 +12,8 @@
     "build": "node scripts/build.mjs",
     "dev": "FEED=sim tsx watch src/server.ts",
     "test": "node --expose-gc --import tsx --test test/*.test.ts",
-    "typecheck": "tsc -p lib/core && tsc -p lib --noEmit && tsc --noEmit"
+    "typecheck": "tsc -p lib/core && tsc -p lib --noEmit && tsc --noEmit",
+    "size": "node scripts/size.mjs"
   },
   "dependencies": {
     "esbuild": "^0.28.2",

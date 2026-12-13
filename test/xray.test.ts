@@ -11,6 +11,8 @@ const HOUR = 3600;
 const hour = (i: number, o = 100, h = 102, l = 99, c = 101): Candle => ({ time: T + i * HOUR, open: o, high: h, low: l, close: c });
 const minute = (time: number, h = 100.5, l = 99.5): Candle => ({ time, open: 100, high: h, low: l, close: 100 });
 const texts = (scene: { commands: Array<{ kind: string; text: string }>; count: number }) => scene.commands.slice(0, scene.count).filter((c) => c.kind === 'text').map((c) => c.text);
+// Every minute is "kept" unless a test says otherwise, so the tests do not depend on today's date.
+const KEPT = { detailFrom: () => 0 };
 const tick = () => new Promise((r) => setImmediate(r));
 
 function columns(candles: Candle[]): Columns {
@@ -27,7 +29,7 @@ test('a slot maps to its 1-minute range, exactly at the bucket edges', () => {
   assert.deepEqual(detailRange(T + 7 * 300 + 299, 300), { from: T + 7 * 300, to: T + 8 * 300 });
 
   const asked: number[][] = [];
-  const chart = createHeadlessChart({ timeframe: '1h', loadDetail: async (_id, from, to) => { asked.push([from, to]); return []; } });
+  const chart = createHeadlessChart({ ...KEPT, timeframe: '1h', loadDetail: async (_id, from, to) => { asked.push([from, to]); return []; } });
   chart.setSeries('p');
   chart.setHistory('p', [0, 1, 2, 3].map((i) => hour(i)));
   assert.equal(chart.setXray(T + 2 * HOUR - 1), true); // any time inside the candle opens that candle
@@ -37,7 +39,7 @@ test('a slot maps to its 1-minute range, exactly at the bucket edges', () => {
 
 test('only minutes inside [from, to) are used, whatever the host returns', async () => {
   const from = T + HOUR;
-  const chart = createHeadlessChart({ timeframe: '1h', loadDetail: async () => [minute(from - 60, 500), minute(from), minute(from + 59 * 60), minute(from + HOUR, 500)] });
+  const chart = createHeadlessChart({ ...KEPT, timeframe: '1h', loadDetail: async () => [minute(from - 60, 500), minute(from), minute(from + 59 * 60), minute(from + HOUR, 500)] });
   chart.setSeries('p');
   chart.setHistory('p', [0, 1, 2, 3].map((i) => hour(i)));
   chart.setXray(from);
@@ -58,7 +60,7 @@ test('high and low: which came first; ties go to the first occurrence', () => {
   ]);
   const st = xrayStats(k, from, 60);
   assert.deepEqual([st.high, st.highTime, st.low, st.lowTime, st.first], [103, from + 47 * 60, 98, from + 12 * 60, 'low']);
-  assert.equal(xrayText({ status: 'ready', unavailableText: '' }, st, 2), 'High 103.00 at 14:47, low 98.00 at 14:12: the low came first. 4/60 min.');
+  assert.equal(xrayText({ status: 'ready' }, st, 2), 'High 103.00 at 14:47, low 98.00 at 14:12: the low came first. 4/60 min.');
 
   const st2 = xrayStats(columns([minute(from, 103, 99.5), minute(from + 60, 100.5, 98)]), from, 60);
   assert.equal(st2.first, 'high');
@@ -71,7 +73,7 @@ test('high and low: which came first; ties go to the first occurrence', () => {
 test('missing minutes are counted and hatched', async () => {
   const from = T + HOUR;
   const detail = Array.from({ length: 60 }, (_, m) => minute(from + m * 60)).filter((_, m) => m !== 7 && m !== 8 && m !== 30);
-  const chart = createHeadlessChart({ timeframe: '1h', barSpacing: 10, loadDetail: async () => detail });
+  const chart = createHeadlessChart({ ...KEPT, timeframe: '1h', barSpacing: 10, loadDetail: async () => detail });
   chart.setSeries('p');
   chart.setHistory('p', [0, 1, 2, 3].map((i) => hour(i)));
   const plain = chart.buildScene(800, 400);
@@ -89,7 +91,7 @@ test('missing minutes are counted and hatched', async () => {
 });
 
 test('the opened slot takes 40% of the plot; the plot edges and the cursor candle stay put', async () => {
-  const chart = createHeadlessChart({ timeframe: '1h', barSpacing: 10, loadDetail: async () => [] });
+  const chart = createHeadlessChart({ ...KEPT, timeframe: '1h', barSpacing: 10, loadDetail: async () => [] });
   chart.setSeries('p');
   chart.setHistory('p', Array.from({ length: 200 }, (_, i) => hour(i)));
   const scene = chart.buildScene(800, 400);
@@ -106,7 +108,7 @@ test('the opened slot takes 40% of the plot; the plot edges and the cursor candl
 });
 
 test('setXray(null) restores exactly the view from before', async () => {
-  const chart = createHeadlessChart({ timeframe: '1h', barSpacing: 10, loadDetail: async (_id, from) => [minute(from)] });
+  const chart = createHeadlessChart({ ...KEPT, timeframe: '1h', barSpacing: 10, loadDetail: async (_id, from) => [minute(from)] });
   chart.setSeries('p');
   chart.setHistory('p', Array.from({ length: 200 }, (_, i) => hour(i)));
   chart.buildScene(800, 400);
@@ -135,8 +137,8 @@ test('setXray(null) restores exactly the view from before', async () => {
   assert.deepEqual(events, ['loading', 'ready', null]);
 });
 
-test('nothing to open: the 1m timeframe, an empty slot, no series', () => {
-  const chart = createHeadlessChart({ timeframe: '1m' });
+test('nothing to open: the 1m timeframe, an empty slot, no series, no loadDetail', () => {
+  const chart = createHeadlessChart({ ...KEPT, timeframe: '1m' });
   assert.equal(chart.setXray(T), false);
   chart.setSeries('p');
   chart.setHistory('p', [0, 1].map((i) => minute(T + i * 60)));
@@ -149,34 +151,87 @@ test('nothing to open: the 1m timeframe, an empty slot, no series', () => {
   assert.equal(chart.getState().xray, null, 'changing timeframe closes it');
 });
 
-test('detail that is not kept any more says so; a failed load says so', async () => {
-  const chart = createHeadlessChart({ timeframe: '1h', loadDetail: async () => [] });
+test('a candle older than the 1-minute detail kept is not opened: false, and the readout says why', () => {
+  // The clock says T + 100 h; detail is kept for 2 days (the default), so from T + 52 h.
+  let asked = 0;
+  const chart = createHeadlessChart({ timeframe: '1h', barSpacing: 10, timers: { now: () => (T + 100 * HOUR) * 1000, set: () => 0, clear: () => {} }, loadDetail: async (_id, from) => { asked++; return [minute(from)]; } });
+  chart.setSeries('p');
+  chart.setHistory('p', Array.from({ length: 100 }, (_, i) => hour(i)));
+  const plain = chart.buildScene(800, 400);
+  const rects = (sc: typeof plain) => sc.commands.slice(0, sc.count).filter((c) => c.kind === 'rect').length;
+  const paths = (sc: typeof plain) => sc.commands.slice(0, sc.count).filter((c) => c.kind === 'path').length;
+  const [rectsBefore, pathsBefore] = [rects(plain), paths(plain)];
+  const events: unknown[] = [];
+  chart.on('xray', (x) => events.push(x));
+
+  assert.equal(chart.setXray(T + 51 * HOUR), false, 'begins before the oldest kept minute');
+  assert.equal(chart.getState().xray, null);
+  assert.equal(asked, 0, 'the host is not asked');
+  assert.deepEqual(events, []);
+  const scene = chart.buildScene(800, 400);
+  assert.ok(texts(scene).includes('1-minute detail is kept for 2 days'));
+  assert.equal(rects(scene), rectsBefore, 'nothing widened');
+  assert.equal(paths(scene), pathsBefore, 'nothing hatched: hatch means missing data, and this is not');
+
+  chart.panBy(10);
+  assert.ok(!texts(chart.buildScene(800, 400)).includes('1-minute detail is kept for 2 days'), 'the note goes when the view moves');
+  assert.equal(chart.setXray(T + 52 * HOUR), true, 'the oldest fully kept candle opens');
+  assert.equal(asked, 1);
+
+  // The host can say exactly what it keeps, and in its own words.
+  const own = createHeadlessChart({ timeframe: '1h', detailFrom: () => T + 2 * HOUR, detailUnavailableText: 'Minutes are kept for a week', loadDetail: async () => [] });
+  own.setSeries('p');
+  own.setHistory('p', [0, 1, 2, 3].map((i) => hour(i)));
+  assert.equal(own.setXray(T + HOUR), false);
+  assert.ok(texts(own.buildScene(800, 400)).includes('Minutes are kept for a week'));
+  // Opening an old candle while another is open closes that one: the readout has one subject.
+  assert.equal(own.setXray(T + 3 * HOUR), true);
+  assert.equal(own.setXray(T + HOUR), false);
+  assert.equal(own.getState().xray, null);
+});
+
+test('an empty or failed answer closes the candle again and says why; nothing stays hatched', async () => {
+  const chart = createHeadlessChart({ ...KEPT, timeframe: '1h', loadDetail: async () => [] });
   chart.setSeries('p');
   chart.setHistory('p', [0, 1, 2].map((i) => hour(i)));
-  chart.setXray(T);
+  const events: unknown[] = [];
+  chart.on('xray', (x) => events.push(x?.status ?? null));
+  assert.equal(chart.setXray(T), true);
+  const loading = chart.buildScene(800, 400);
+  assert.equal(loading.commands.slice(0, loading.count).filter((c) => c.kind === 'path').length, 0, 'no hatch while loading: nothing is known to be missing');
   await tick();
-  assert.equal(chart.getState().xray!.status, 'unavailable');
+  assert.equal(chart.getState().xray, null);
+  assert.deepEqual(events, ['loading', null]);
   assert.ok(texts(chart.buildScene(800, 400)).includes('1-minute detail is kept for 2 days'));
 
-  const failing = createHeadlessChart({ timeframe: '1h', loadDetail: () => Promise.reject(new Error('offline')) });
+  const failing = createHeadlessChart({ ...KEPT, timeframe: '1h', loadDetail: () => Promise.reject(new Error('offline')) });
   failing.setSeries('p');
   failing.setHistory('p', [0, 1, 2].map((i) => hour(i)));
   failing.setXray(T);
   await tick();
-  assert.equal(failing.getState().xray!.status, 'failed');
+  assert.equal(failing.getState().xray, null);
   assert.ok(texts(failing.buildScene(800, 400)).includes('1-minute detail could not be loaded'));
 
-  const throwing = createHeadlessChart({ timeframe: '1h', loadDetail: () => { throw new Error('bug in the host'); } });
+  const throwing = createHeadlessChart({ ...KEPT, timeframe: '1h', loadDetail: () => { throw new Error('bug in the host'); } });
   throwing.setSeries('p');
   throwing.setHistory('p', [0, 1, 2].map((i) => hour(i)));
   assert.equal(throwing.setXray(T), true);
   await tick();
-  assert.equal(throwing.getState().xray!.status, 'failed');
+  assert.equal(throwing.getState().xray, null);
+
+  // A failed load on the live candle still shows the minutes the chart built itself.
+  const live = createHeadlessChart({ ...KEPT, timeframe: '1h', loadDetail: () => Promise.reject(new Error('offline')) });
+  live.setSeries('p');
+  live.setHistory('p', [0, 1, 2].map((i) => hour(i)));
+  live.update('p', { time: T + 2 * HOUR + 30, price: 100 });
+  live.setXray(T + 2 * HOUR);
+  await tick();
+  assert.deepEqual([live.getState().xray!.status, live.getState().xray!.minutes], ['ready', 1]);
 });
 
 test('the live candle: new 1-minute updates appear inside the X-ray as they arrive', async () => {
   const from = T + 3 * HOUR;
-  const chart = createHeadlessChart({ timeframe: '1h', loadDetail: async () => [minute(from), minute(from + 60)] });
+  const chart = createHeadlessChart({ ...KEPT, timeframe: '1h', loadDetail: async () => [minute(from), minute(from + 60)] });
   chart.setSeries('p');
   chart.setHistory('p', [0, 1, 2, 3].map((i) => hour(i, 100, 100.5, 99.5, 100)));
   chart.update('p', { time: from + 125, price: 100.2 }); // minute 2, before opening: the chart already holds it
@@ -196,7 +251,7 @@ test('the live candle: new 1-minute updates appear inside the X-ray as they arri
 test('destroy() while loadDetail is pending: no throw, the late result is ignored', async () => {
   let resolve!: (c: Candle[]) => void;
   let reject!: (e: Error) => void;
-  const chart = createHeadlessChart({ timeframe: '1h', loadDetail: () => new Promise<Candle[]>((ok) => { resolve = ok; }) });
+  const chart = createHeadlessChart({ ...KEPT, timeframe: '1h', loadDetail: () => new Promise<Candle[]>((ok) => { resolve = ok; }) });
   chart.setSeries('p');
   chart.setHistory('p', [0, 1, 2].map((i) => hour(i)));
   let events = 0;
@@ -210,7 +265,7 @@ test('destroy() while loadDetail is pending: no throw, the late result is ignore
   assert.equal(chart.getState().xray, null);
   assert.equal(chart.setXray(T), false);
 
-  const other = createHeadlessChart({ timeframe: '1h', loadDetail: () => new Promise<Candle[]>((_ok, no) => { reject = no; }) });
+  const other = createHeadlessChart({ ...KEPT, timeframe: '1h', loadDetail: () => new Promise<Candle[]>((_ok, no) => { reject = no; }) });
   other.setSeries('p');
   other.setHistory('p', [0, 1, 2].map((i) => hour(i)));
   other.setXray(T);
@@ -221,7 +276,7 @@ test('destroy() while loadDetail is pending: no throw, the late result is ignore
 
 test('a result for a candle that was closed, or replaced by another, is dropped', async () => {
   const resolvers: Array<(c: Candle[]) => void> = [];
-  const chart = createHeadlessChart({ timeframe: '1h', loadDetail: () => new Promise<Candle[]>((ok) => resolvers.push(ok)) });
+  const chart = createHeadlessChart({ ...KEPT, timeframe: '1h', loadDetail: () => new Promise<Candle[]>((ok) => resolvers.push(ok)) });
   chart.setSeries('p');
   chart.setHistory('p', [0, 1, 2].map((i) => hour(i)));
   chart.setXray(T);
@@ -237,7 +292,7 @@ test('a result for a candle that was closed, or replaced by another, is dropped'
 
 test('crosshair inside the opened candle reads out the minute under it', async () => {
   const from = T + 150 * HOUR;
-  const chart = createHeadlessChart({ timeframe: '1h', barSpacing: 10, loadDetail: async () => Array.from({ length: 60 }, (_, m) => ({ time: from + m * 60, open: 100, high: 100 + m / 100, low: 99.5, close: 100.1 })) });
+  const chart = createHeadlessChart({ ...KEPT, timeframe: '1h', barSpacing: 10, loadDetail: async () => Array.from({ length: 60 }, (_, m) => ({ time: from + m * 60, open: 100, high: 100 + m / 100, low: 99.5, close: 100.1 })) });
   chart.setSeries('p', { label: 'X' });
   chart.setHistory('p', Array.from({ length: 200 }, (_, i) => hour(i)));
   const scene = chart.buildScene(800, 400);

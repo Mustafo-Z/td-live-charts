@@ -6,6 +6,8 @@
   <title>td-live-charts: a charting library built from scratch, on the Twelve Data feed</title>
   <link rel="service-desc" type="application/json" href="/openapi.json">
   <link rel="describedby" type="text/plain" href="/llms.txt">
+  <!-- The first chart's history starts loading with the page, not after the script. demo/main.ts reads this href. -->
+  <link rel="preload" as="fetch" crossorigin href="/api/candles?symbol=BTC%2FUSD&interval=1min&limit=1500">
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
@@ -13,7 +15,7 @@
     <select id="symbol" aria-label="Symbol"></select>
     <nav id="tf" aria-label="Timeframe"></nav>
     <span id="feed" class="pill down">connecting</span>
-    <span class="hint">Double-click or double-tap a candle on 5m or above to see the minutes inside it</span>
+    <span class="hint">Double-click or double-tap a candle (5m and above) to see the minutes inside it</span>
     <a class="api" href="/examples/harness.html">Test harness</a>
     <a href="/api" target="_blank" rel="noopener">API</a>
   </header>

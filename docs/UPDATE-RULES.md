@@ -58,7 +58,7 @@ Not a revision: any change to the newest candle; a merge that changes nothing; a
 
 ## Stale
 
-Every call to `update()` counts as hearing from the feed, whatever its result. After `staleAfterMs` (default 5,000) without one, `integrity.stale` is true and `stale` fires once a second with the seconds since the last update. The next update clears it. Loading history does not start the clock.
+Stale means the upstream has had no data for `staleAfterMs` (default 15,000). Two things count as data: a call to `update()`, whatever its result, and a `heartbeat(silentMs)` that reports a tick more recent than the last one known (the server's heartbeat says how long its upstream has been silent). While stale, `integrity.stale` is true and `stale` fires once a second with the seconds since the last data. An update, or a heartbeat reporting a recent tick, clears it. Loading history does not start the clock. Ticks arrive in bursts, so a quiet gap of a few seconds is normal and is not stale; a test holds a 7 s gap to that.
 
 ## Late ticks and the close
 

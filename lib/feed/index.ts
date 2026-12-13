@@ -10,7 +10,15 @@ export interface FeedOptions {
   history(timeframe: string, since?: number): Promise<Candle[]>;
   // Turns one socket message into updates for the series (or none).
   parse(message: unknown): Update | Update[] | null | undefined;
-  // Called when the socket opens, after history has loaded: send subscriptions here.
+  // If the message is the server's heartbeat: how long its upstream has been
+  // silent, in ms (null if it does not know). Anything else: undefined. The
+  // answer goes to chart.heartbeat(), which decides when the feed is stale.
+  heartbeat?(message: unknown): number | null | undefined;
+  // No message of any kind for this long: the connection is treated as dead and
+  // reopened. Default 6000, three of a 2 s heartbeat. 0 turns the check off.
+  serverTimeoutMs?: number;
+  // Called as soon as the socket opens: send subscriptions here. Updates that
+  // arrive before the history is on the chart are held and applied after it.
   onOpen?(send: (message: unknown) => void): void;
   onStatus?(status: 'connecting' | 'open' | 'reconnecting' | 'closed'): void;
   baseTimeframe?: string; // timeframe of the live updates, default '1m'
@@ -20,13 +28,20 @@ export interface Feed {
   close(): void;
 }
 
+const HELD_MAX = 2000; // updates kept while history loads; older ones are covered by the history itself
+
 export function connectFeed(chart: Chart | HeadlessChart, options: FeedOptions): Feed {
   const { seriesId: id, baseTimeframe: base = '1m' } = options;
+  const timeout = options.serverTimeoutMs ?? 6000;
   let socket: WebSocket | null = null;
   let timer: ReturnType<typeof setTimeout> | null = null;
+  let watchdog: ReturnType<typeof setInterval> | null = null;
+  let heardAt = 0;
   let attempt = 0;
   let closed = false;
   let loaded = ''; // timeframe whose history is on the chart
+  let loading = 0; // (re)connect history loads in flight: live updates are held meanwhile
+  const held: Update[] = [];
 
   // First load replaces; a reload after a reconnect merges from the last candle
   // on, so nothing is duplicated and the user's zoom and pan are kept.
@@ -43,31 +58,66 @@ export function connectFeed(chart: Chart | HeadlessChart, options: FeedOptions):
     }
   };
   const safeLoad = () => load().catch(() => {});
+  // History and socket in parallel: the socket subscribes at once, and what it
+  // delivers before the history is set waits here, in arrival order.
+  const loadHolding = (): void => {
+    loading++;
+    safeLoad().then(() => {
+      if (--loading || closed) return;
+      for (const u of held) chart.update(id, u);
+      held.length = 0;
+    });
+  };
+  const apply = (u: Update): void => {
+    if (!loading) chart.update(id, u);
+    else if (held.push(u) > HELD_MAX) held.shift();
+  };
+
+  const stopWatch = (): void => {
+    if (watchdog) clearInterval(watchdog);
+    watchdog = null;
+  };
+  const retry = (): void => {
+    stopWatch();
+    // Backoff doubles from 0.5 s to 10 s; jitter stops clients reconnecting in step.
+    const wait = Math.min(10_000, 500 * 2 ** attempt++) + Math.random() * 250;
+    options.onStatus?.('reconnecting');
+    timer = setTimeout(connect, wait);
+  };
 
   const connect = (): void => {
     options.onStatus?.(attempt ? 'reconnecting' : 'connecting');
     const ws = (socket = new WebSocket(options.url));
-    ws.onopen = async () => {
-      attempt = 0;
-      await safeLoad();
-      if (ws.readyState !== WebSocket.OPEN) return;
+    if (attempt || loaded) loadHolding(); // the first load was started before the socket
+    ws.onopen = () => {
+      heardAt = Date.now();
       options.onStatus?.('open');
       options.onOpen?.((message) => ws.send(JSON.stringify(message)));
+      if (timeout > 0) {
+        // A socket can stay "open" for minutes after the server or the network
+        // is gone. Silence for `timeout` is the signal; a close event is not needed.
+        watchdog = setInterval(() => {
+          if (Date.now() - heardAt < timeout) return;
+          ws.onopen = ws.onmessage = ws.onclose = null;
+          ws.close();
+          retry();
+        }, 1000);
+      }
     };
     ws.onmessage = (e) => {
+      heardAt = Date.now();
+      attempt = 0; // the server is really there, not only the TCP connection
       let message: unknown;
       try { message = JSON.parse(e.data); } catch { return; }
+      const silent = options.heartbeat?.(message);
+      if (typeof silent === 'number') chart.heartbeat(silent);
       const updates = options.parse(message);
       if (!updates) return;
-      if (Array.isArray(updates)) for (const u of updates) chart.update(id, u);
-      else chart.update(id, updates);
+      if (Array.isArray(updates)) for (const u of updates) apply(u);
+      else apply(updates);
     };
     ws.onclose = () => {
-      if (closed) return;
-      // Backoff doubles from 0.5 s to 10 s; jitter stops clients reconnecting in step.
-      const wait = Math.min(10_000, 500 * 2 ** attempt++) + Math.random() * 250;
-      options.onStatus?.('reconnecting');
-      timer = setTimeout(connect, wait);
+      if (!closed) retry();
     };
   };
 
@@ -76,6 +126,8 @@ export function connectFeed(chart: Chart | HeadlessChart, options: FeedOptions):
     if (closed) return;
     closed = true;
     if (timer) clearTimeout(timer);
+    stopWatch();
+    held.length = 0;
     if (socket) {
       socket.onopen = socket.onmessage = socket.onclose = null;
       socket.close();
@@ -87,6 +139,7 @@ export function connectFeed(chart: Chart | HeadlessChart, options: FeedOptions):
 
   chart.on('timeframe', onTimeframe);
   chart.on('destroy', close); // chart.destroy() also closes the socket and its timer
+  loadHolding();
   connect();
   return { close };
 }

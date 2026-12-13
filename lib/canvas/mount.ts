@@ -17,7 +17,13 @@ export function mount(container: HTMLElement, core: ChartCore, font: string): Mo
   canvas.style.cssText = 'display:block;width:100%;height:100%;touch-action:none;user-select:none;-webkit-user-select:none;outline:none';
   canvas.tabIndex = 0;
   canvas.setAttribute('role', 'img');
-  canvas.setAttribute('aria-label', 'Price chart. Arrow keys pan and zoom, End returns to the newest candle.');
+  canvas.setAttribute('aria-label', 'Price chart. Drag or use the left and right arrow keys to move. Scroll or press plus or minus to zoom. Double-click a candle to see the 1-minute candles inside it; Escape closes it. End returns to the newest candle.');
+  // A visible focus ring for keyboard users; a mouse click does not show it.
+  d.listen(canvas, 'focus', () => {
+    if (canvas.matches(':focus-visible')) canvas.style.outline = '2px solid #58a6ff';
+    canvas.style.outlineOffset = '-2px';
+  });
+  d.listen(canvas, 'blur', () => { canvas.style.outline = 'none'; });
   container.appendChild(canvas);
   d.add(() => canvas.remove());
   const ctx = canvas.getContext('2d', { alpha: false })!;
@@ -31,6 +37,7 @@ export function mount(container: HTMLElement, core: ChartCore, font: string): Mo
     frame = 0;
     if (width < 1 || height < 1) return;
     paint(ctx, core.buildScene(width, height), dpr, font);
+    core.painted();
   };
   const invalidate = () => {
     if (!frame) frame = requestAnimationFrame(draw);

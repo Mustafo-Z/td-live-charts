@@ -24,8 +24,12 @@ interface ChartData {
   setTimeframe(timeframe: string): void;
   // Candle X-ray: opens the candle that contains `time` (UNIX seconds) to show
   // its 1-minute candles, loaded with the `loadDetail` option; null closes it.
-  // False if there is nothing to open (the 1m timeframe, or no candle there).
+  // False if there is nothing to open: the 1m timeframe, no candle there, or a
+  // candle older than the 1-minute detail the host keeps (see `detailFrom`).
   setXray(time: number | null): boolean;
+  // The data source is alive and its upstream last had data `silentMs` ago.
+  // Call it from your server's heartbeat; it feeds the stale check (`staleAfterMs`).
+  heartbeat(silentMs?: number): void;
   on<K extends keyof ChartEvents>(event: K, fn: (payload: ChartEvents[K]) => void): void;
   off<K extends keyof ChartEvents>(event: K, fn: (payload: ChartEvents[K]) => void): void;
   // A frozen snapshot: view, counters, gaps. Never the series itself.
@@ -46,6 +50,8 @@ export interface HeadlessChart extends ChartData {
   scrollToLive(): void;
   setCrosshair(x: number, y: number): void;
   clearCrosshair(): void;
+  // A click or tap at (x, y): true if it pressed the "Latest" button.
+  press(x: number, y: number): boolean;
   // The draw commands for one frame. The returned scene is reused by the next call.
   buildScene(width?: number, height?: number): Scene;
 }
@@ -77,6 +83,7 @@ export function createHeadlessChart(options: ChartOptions = {}): HeadlessChart {
     scrollToLive: () => core.scrollToLive(),
     setCrosshair: (x, y) => core.setCrosshair(x, y),
     clearCrosshair: () => core.clearCrosshair(),
+    press: (x, y) => core.press(x, y),
     destroy: () => core.destroy(),
   };
 }
@@ -89,6 +96,7 @@ function dataMethods(core: ChartCore): Omit<ChartData, 'destroy'> {
     update: (id, update) => core.update(id, update),
     setTimeframe: (timeframe) => core.setTimeframe(timeframe),
     setXray: (time) => core.setXray(time),
+    heartbeat: (silentMs) => core.heartbeat(silentMs),
     on: (event, fn) => core.on(event, fn),
     off: (event, fn) => core.off(event, fn),
     getState: () => core.getState(),

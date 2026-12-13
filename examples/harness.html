@@ -113,6 +113,10 @@
     if (chart) return say('The chart already exists.');
     chart = TDCharts.createChart($('chart'), {
       timeframe: $('tf').value || '1m', maxCandles: 1440,
+      // This feed ticks four times a second, so 5 quiet seconds do mean it stopped. The default is 15 s.
+      staleAfterMs: 5000,
+      // The scripted server keeps every minute it made, so any candle can be opened.
+      detailFrom: () => 0,
       // The host supplies the 1-minute detail; here from the scripted server, 400 ms late like a network.
       loadDetail: (id, from, to) => new Promise((resolve) => setTimeout(() => resolve([...truth.values()].filter((c) => c.time >= from && c.time < to).map((c) => ({ ...c }))), 400)),
     });
