@@ -127,10 +127,12 @@ One entry per decision: what was chosen, why, and what was tried or rejected.
 - **Chose:** an update is counted as `duplicate` and ignored when its time and price both equal those of the previous update for that series. Nothing further back is compared.
 - **Why:** Twelve Data's tick timestamps are whole minutes on the feed we recorded. Inside one minute, every tick carries the same time, and a price that trades, moves away and trades again produces the same (time, price) pair twice. Those are two real trades. A check against every tick of the minute would drop the second one, and when it is the last tick of the minute the candle would close at the wrong price.
 - **What it still catches:** a feed that repeats its last message, which is the repeat we saw in practice.
-- **Resending a whole batch** does not need the wider check. Every tick of a resent batch is at or behind the newest one, so it can only touch a candle's high and low, which already contain it. Every candle is left unchanged; `test/public-api.test.ts` sends a batch twice and compares.
-- **Rejected:** a set of seen (time, price) pairs per candle. It is more memory per candle and it is wrong for the reason above.
-- **Rejected:** trade ids. The feed does not send any.
-- **Cost:** `ticks` on a candle counts a resent tick again, and a late tick that equals an earlier one is counted as `merged`, not `duplicate`. The prices are right; the counters are approximate.
+- **Resending a batch is safe only when every tick has its own timestamp.** Then every resent tick is at or behind the newest one and can only touch a high or low that already contains it, so every candle is left as it was (`test/public-api.test.ts`, distinct timestamps only).
+- **With shared timestamps it is not safe**, and Twelve Data's are whole minutes. A resent tick cannot be told from a new trade at that time, so it becomes the close again. A full resend walks each candle's close back through the minute's prices: a closed candle's close changes for a moment and revisions are logged for changes that net to nothing. A partial resend can leave the close wrong until the next tick.
+- **What would fix it:** a sequence number or trade id on each tick. The feed sends neither, and nothing in (time, price) separates a resend from new trades.
+- **Why the demo is not affected:** the server never forwards ticks to a browser. It sends finished candles, and a candle sent twice is the same candle.
+- **Rejected:** a set of seen (time, price) pairs per candle. It is more memory per candle and it is wrong for the reason above: it would stop the resend and drop real trades with it.
+- **Cost:** a host that feeds raw ticks sharing timestamps and resends them after a reconnect gets wrong closes for a while and revisions it did not earn. `docs/UPDATE-RULES.md` says so and says what to send instead.
 
 ## 21. An opened candle owns the price scale
 - **Chose:** while a candle is open (X-ray), the price scale fits that candle: its low and high plus 10% of its span on each side. Closing it brings back the normal range of everything visible. Nothing is stored, the range is worked out for each frame from whether a candle is open.

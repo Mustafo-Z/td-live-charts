@@ -338,3 +338,10 @@ test('while a candle is open the price scale fits it (10% margin); closing resto
   chart.setXray(null);
   assert.deepEqual({ ...chart.buildScene(800, 400).range }, normal, 'the normal auto-range is back');
 });
+
+test('the readout does not say "Loading..." once every expected minute is there', () => {
+  const st = { high: 2, highTime: T, low: 1, lowTime: T + 60, first: 'high' as const, minutes: 60, expected: 60 };
+  assert.ok(!xrayText({ status: 'loading' }, st, 2).includes('Loading'), '60/60 while the answer is on its way');
+  assert.ok(xrayText({ status: 'loading' }, { ...st, minutes: 12 }, 2).endsWith('12/60 min. Loading...'));
+  assert.ok(!xrayText({ status: 'ready' }, { ...st, minutes: 12 }, 2).includes('Loading'));
+});

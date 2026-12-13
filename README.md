@@ -1,7 +1,7 @@
 # td-live-charts
 
 A candlestick charting library written from scratch for the Twelve Data hackathon:
-no Chart.js, no Lightweight Charts, no uPlot, no framework. 13.5 kB gzipped, zero
+no Chart.js, no Lightweight Charts, no uPlot, no framework. 13.9 kB gzipped, zero
 runtime dependencies (`npm run size`). One TypeScript service reads the Twelve Data WebSocket and
 feeds the demo.
 
@@ -146,9 +146,9 @@ and press **Late tick**, **5 min gap**, **Pause feed**, **X-ray**.
 Size, measured by `npm run size` (minified, gzip level 9):
 
 ```
-lib/core (no DOM: data, scales, scene)    10.3 kB gzipped  (28.0 kB minified)
-whole library (core + canvas + feed)      13.3 kB gzipped  (35.1 kB minified)
-dist/tdcharts.js (IIFE, one <script>)     13.5 kB gzipped  (35.6 kB minified)
+lib/core (no DOM: data, scales, scene)    10.5 kB gzipped  (28.5 kB minified)
+whole library (core + canvas + feed)      13.7 kB gzipped  (36.3 kB minified)
+dist/tdcharts.js (IIFE, one <script>)     13.9 kB gzipped  (36.7 kB minified)
 runtime dependencies: 0
 ```
 

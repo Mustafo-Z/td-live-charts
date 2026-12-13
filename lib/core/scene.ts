@@ -455,7 +455,8 @@ function drawXrayBody(out: Scene, xray: SceneXray, parent: Columns, pi: number, 
 export function xrayText(xray: Pick<SceneXray, 'status'>, st: XrayStats, decimals: number): string {
   if (!st.minutes) return 'Loading 1-minute detail...';
   const order = st.first === 'same' ? 'both in the same minute' : `the ${st.first} came first`;
-  const loading = xray.status === 'loading' ? ' Loading...' : '';
+  // Every expected minute is already there (the host held them before the answer came): nothing is still loading.
+  const loading = xray.status === 'loading' && st.minutes < st.expected ? ' Loading...' : '';
   return `High ${st.high.toFixed(decimals)} at ${formatClock(st.highTime)}, low ${st.low.toFixed(decimals)} at ${formatClock(st.lowTime)}: ${order}. ${st.minutes}/${st.expected} min.${loading}`;
 }
 
