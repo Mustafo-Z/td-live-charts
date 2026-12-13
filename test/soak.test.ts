@@ -45,7 +45,12 @@ test('1,000,000 updates: candles, revision log and heap stay bounded', () => {
   assert.ok(s.integrity.revisionsDropped >= s.integrity.revisions - REVISION_LOG * 2, 'the rest were dropped and counted');
   // The heap does not grow with the number of updates: the last quarter adds less than 2 MB.
   const grew = samples[3] - samples[1];
-  assert.ok(grew < 2 * 1024 * 1024, `heap grew ${grew} bytes between update 500k and 1M`);
+  // Without --expose-gc (npm test passes it) there is no gc() to call, and heapUsed
+  // then includes garbage not collected yet: the number means nothing, so it is
+  // not asserted. Everything else in this test still is.
+  if (typeof (globalThis as any).gc === 'function') {
+    assert.ok(grew < 2 * 1024 * 1024, `heap grew ${grew} bytes between update 500k and 1M`);
+  } else console.log('soak: heap assertion skipped, gc() is not available. Run `npm test`, or add --expose-gc, to check the heap.');
   const scene = chart.buildScene(1200, 600);
   assert.ok(scene.count > 0 && scene.count < 3000, `a frame is ${scene.count} commands, however much history there is`);
 
