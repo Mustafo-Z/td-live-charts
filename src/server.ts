@@ -175,7 +175,10 @@ const server = http.createServer(async (req, res) => {
     // The page preloads the first symbol's candles; the HTML is written for BTC/USD.
     if (file === path.join(DIST, 'index.html') && SYMBOLS[0] !== 'BTC/USD') body = body.toString().replaceAll('symbol=BTC%2FUSD', `symbol=${encodeURIComponent(SYMBOLS[0])}`);
     // no-transform: asks any proxy or CDN in between not to rewrite the page (for example to inject scripts).
-    res.writeHead(200, { 'content-type': TYPES[path.extname(file)] ?? 'application/octet-stream', 'cache-control': html ? 'no-cache, no-transform' : 'no-cache' });
+    // An asset asked for by content hash (demo.js?v=3f2a...) never changes under that URL, so it can be kept for a year.
+    const hashed = /^[0-9a-f]{10}$/.test(url.searchParams.get('v') ?? '') && /\.(js|css)$/.test(file);
+    const cache = html ? 'no-cache, no-transform' : hashed ? 'public, max-age=31536000, immutable' : 'no-cache';
+    res.writeHead(200, { 'content-type': TYPES[path.extname(file)] ?? 'application/octet-stream', 'cache-control': cache });
     res.end(body);
   } catch {
     res.writeHead(404, { 'content-type': 'application/json' });

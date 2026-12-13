@@ -123,15 +123,16 @@ export function buildScene(input: SceneInput, out: Scene): Scene {
   // passes settle it: range with a guessed width, then again with the real one.
   let plotW = Math.max(1, width - 64);
   let step = 1;
+  const xray = input.xray && view.interval > MINUTE ? input.xray : null;
   for (let pass = 0; pass < 2; pass++) {
-    visibleRange(series, view, plotW, out.range);
+    // An opened candle owns the price scale: see xrayRange.
+    if (!(xray && xrayRange(series[0]?.columns, xray, plotH, out.range))) visibleRange(series, view, plotW, out.range);
     step = niceStep(out.range.max - out.range.min, Math.floor(plotH / 44));
     out.decimals = decimalsFor(step);
     const longest = Math.max(out.range.max.toFixed(out.decimals).length, out.range.min.toFixed(out.decimals).length);
     plotW = Math.max(1, width - Math.max(48, Math.ceil(longest * size * 0.62) + 16));
   }
   out.plotWidth = plotW;
-  const xray = input.xray && view.interval > MINUTE ? input.xray : null;
   WARP = xray ? xrayWarp(view, plotW, xray.time) : null;
   const squeeze = WARP ? WARP.f : 1; // bar spacing either side of an opened candle
   const range = out.range;
@@ -276,6 +277,32 @@ export function latestButton(plotW: number, plotH: number, out: { x: number; y: 
   out.x = Math.max(0, plotW - out.w - 10);
   out.y = Math.max(0, plotH - out.h - 10);
   return out;
+}
+
+// While a candle is open the price scale fits that candle: its high and low
+// plus 10% each side. An hour is often a few percent of what the whole screen
+// spans, and on the screen's scale its sixty minutes would be a flat row of
+// dots. Other candles may run off the top or bottom meanwhile. It is still one
+// scale, so the minutes line up with the parent's high and low, and closing
+// brings the normal range back because nothing was stored. The top margin is
+// at least the height of the legend and the readout, so the high is not drawn
+// under the text that describes it.
+const XRAY_PAD = 0.1;
+const XRAY_TOP = 84;
+function xrayRange(parent: Columns | undefined, xray: SceneXray, plotH: number, out: PriceRange): boolean {
+  const pi = parent ? parent.indexOf(xray.time) : -1;
+  let low = pi >= 0 ? parent!.low[pi] : Infinity;
+  let high = pi >= 0 ? parent!.high[pi] : -Infinity;
+  const k = xray.detail;
+  for (let i = k.lowerBound(xray.time), end = xray.time + xray.slots * MINUTE; i < k.length && k.time[i] < end; i++) {
+    if (k.low[i] < low) low = k.low[i];
+    if (k.high[i] > high) high = k.high[i];
+  }
+  if (!(low <= high)) return false;
+  autoRange(low, high, out, XRAY_PAD);
+  const f = XRAY_TOP / plotH;
+  if (f < 0.5 && (out.max - high) / (out.max - out.min) < f) out.max = (high - out.min * f) / (1 - f);
+  return true;
 }
 
 // Lowest low and highest high of every candle whose slot is on screen.

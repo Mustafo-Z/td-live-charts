@@ -111,3 +111,66 @@ test('feed: history and socket start together; updates wait for the history', as
   assert.equal(f.chart.getState().series.p.candles, 5, 'then updates go straight through');
   f.done();
 });
+
+test('feed: a timeframe visited in the last 2 minutes is shown at once, then refreshed from its last complete candle', async () => {
+  const calls: string[] = [];
+  let refresh = () => {};
+  const hourly = (n: number): Candle[] => Array.from({ length: n }, (_, i) => ({ time: T + i * 3600, open: 100, high: 101, low: 99, close: 100 + i }));
+  const f = setup(async (tf, since) => {
+    calls.push(`${tf}${since === undefined ? '' : ` since ${since - T}`}`);
+    if (tf === '1m') return since === undefined ? [candle(0), candle(1)] : [];
+    if (since === undefined) return hourly(5);
+    return new Promise<Candle[]>((r) => { refresh = () => r(hourly(6).filter((c) => c.time >= since)); });
+  });
+  f.socket().open();
+  await settle();
+  f.chart.setTimeframe('1h');
+  await settle();
+  assert.deepEqual(calls, ['1m', '1h'], 'first visit: one request per timeframe');
+  f.chart.setTimeframe('1m');
+  await settle();
+  mock.timers.tick(60_000); // a minute later, inside the 2 minutes
+  f.socket().say({ type: 'status', silent_ms: 0 });
+  calls.length = 0;
+  f.chart.setTimeframe('1h');
+  await settle();
+  assert.equal(f.chart.getState().series.p.candles, 4, 'the kept history is on the chart before any answer, without its forming candle');
+  refresh();
+  await settle();
+  assert.deepEqual(calls.slice(0, 1), [`1h since ${3 * 3600}`], 'then only what changed is fetched, from the last complete candle');
+  assert.equal(f.chart.getState().series.p.candles, 6, 'merged: the forming candle and a new one');
+  assert.equal(f.chart.getState().integrity.revisions, 0, 'a refresh is not a revision');
+
+  // After 2 minutes the kept copy is gone: a full request again.
+  f.chart.setTimeframe('1m');
+  await settle();
+  mock.timers.tick(121_000);
+  calls.length = 0;
+  f.chart.setTimeframe('1h');
+  await settle();
+  assert.deepEqual(calls, ['1h']);
+  f.done();
+});
+
+test('feed: prefetch() starts the request early and the switch uses that answer; nothing else is fetched', async () => {
+  const calls: string[] = [];
+  let deliver!: (c: Candle[]) => void;
+  const f = setup((tf, since) => {
+    calls.push(`${tf}${since === undefined ? '' : ' since'}`);
+    if (tf === '1m') return Promise.resolve([candle(0), candle(1)]);
+    return new Promise((r) => { deliver = r; });
+  });
+  f.socket().open();
+  await settle();
+  f.feed.prefetch('1h'); // the pointer is on the 1h button
+  f.feed.prefetch('1h');
+  f.feed.prefetch('1m'); // the shown timeframe: nothing to do
+  assert.deepEqual(calls, ['1m', '1h'], 'one request, for the one timeframe pointed at');
+  mock.timers.tick(250);
+  f.chart.setTimeframe('1h'); // the click
+  deliver([{ time: T, open: 1, high: 2, low: 1, close: 2 }, { time: T + 3600, open: 2, high: 3, low: 2, close: 3 }]);
+  await settle();
+  assert.deepEqual(calls, ['1m', '1h'], 'the click did not ask again');
+  assert.equal(f.chart.getState().series.p.last!.close, 3);
+  f.done();
+});

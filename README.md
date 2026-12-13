@@ -7,7 +7,16 @@ feeds the demo.
 
 - **Live demo:** https://tdcharts.mziyo.com (BTC/USD, pill says LIVE, REPLAY or SIM)
 - **Test harness:** https://tdcharts.mziyo.com/examples/harness.html (one button per failure)
-- **Why each choice:** [DECISIONS.md](DECISIONS.md) (19 entries, each with what was rejected). Research: [RESEARCH.md](RESEARCH.md). Brief: [BRIEF.md](BRIEF.md).
+- **Why each choice:** [DECISIONS.md](DECISIONS.md) (22 entries, each with what was rejected). Research: [RESEARCH.md](RESEARCH.md). Brief: [BRIEF.md](BRIEF.md).
+
+<p>
+  <img src="docs/img/gap-and-ghost.png" alt="Test harness: a revised candle keeps a dashed outline of what it first showed, and five minutes without data stay on the axis, hatched" width="41%">
+  <img src="docs/img/xray.png" alt="Candle X-ray: a 1h candle opened in place to show its sixty 1-minute candles, with the readout saying whether the high or the low came first" width="41%">
+  <img src="docs/img/phone.png" alt="The demo at 375x812, phone size" width="15.5%">
+</p>
+
+Left: honest data in the harness, a late tick leaves a dashed outline of the candle as it first was, and a gap stays hatched instead of closing up.
+Middle: Candle X-ray, a 1h candle opened in place, with the readout. Right: the demo at phone size (375x812).
 
 ## Quick start
 
@@ -93,7 +102,9 @@ Here:
 **B. Candle X-ray.** A 1h candle with a long wick does not say whether the spike
 came first or last, and switching to 1m to find out loses your place. Double
 click (or double tap) the candle: its slot widens in place and shows the sixty
-1-minute candles inside it, on the same price scale. The readout answers the
+1-minute candles inside it. While it is open the price scale fits that candle
+(its high and low plus 10%), so the minutes are tall enough to read; it is still
+one scale, so they line up with the candle's own high and low. The readout answers the
 question: "High 48145.33 at 03:32, low 47949.30 at 03:55: the high came first.
 60/60 min." Missing minutes are hatched (that is A). A candle older than the
 1-minute detail kept is not opened: hatch means missing data, and that is not
@@ -162,7 +173,7 @@ Anything sent to a browser can be read by the person using it, in the network
 tab or with a debugger. No client-side code can prevent that, and this library
 does not claim to. What it does do:
 
-- **Only what the view needs.** The demo requests one timeframe at a time, at most 1,500 candles; X-ray requests the minutes of one candle. A frame draws only the visible slots (about 700 commands for 5,000 candles of history).
+- **Only what the view needs.** The demo requests one timeframe at a time, at most 1,500 candles: the one shown, or the one whose button the pointer is on. A timeframe visited in the last 2 minutes is shown from memory and then refreshed from its last candle on; X-ray requests the minutes of one candle. A frame draws only the visible slots (about 700 commands for 5,000 candles of history).
 - **No globals.** The script-tag build puts the `TDCharts` functions on `window` and nothing else. Series live in closures: the object `createChart` returns has no property that leads to the candle arrays. (`?debug=1` on the demo page puts the chart object, not the data, on `window.__chart` for test scripts.)
 - **No DOM storage.** One canvas, no data attributes, no hidden nodes, no `localStorage`.
 - **State, not data.** `getState()` returns counters, the view and the last candle. Events carry the one candle they are about.

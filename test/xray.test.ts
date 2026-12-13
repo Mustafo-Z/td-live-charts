@@ -115,8 +115,8 @@ test('setXray(null) restores exactly the view from before', async () => {
   chart.panBy(137);
   chart.zoomBy(1.3, 300);
   const snap = (c: typeof chart) => {
+    const scene = c.buildScene(800, 400); // first: the visible range is measured on the plot as last drawn
     const { visibleRange, barSpacing, following, timeframe, interval } = c.getState();
-    const scene = c.buildScene(800, 400);
     // The command buffer is reused, so only the fields each kind of command uses are compared.
     const used = (c: any) => c.kind === 'rect' ? [c.kind, c.color, c.x, c.y, c.w, c.h]
       : c.kind === 'line' ? [c.kind, c.color, c.x, c.y, c.x2, c.y2, c.dash]
@@ -130,7 +130,11 @@ test('setXray(null) restores exactly the view from before', async () => {
   assert.equal(chart.setXray(T + 150 * HOUR), true);
   await tick();
   assert.notEqual(snap(chart), before, 'opened: the drawing changed');
-  assert.deepEqual(JSON.parse(snap(chart)).visibleRange, JSON.parse(before).visibleRange, 'but not the range');
+  // The right edge and the bar spacing hold. The left edge may move by the few
+  // pixels the price axis gains or loses when its labels change with the fitted scale.
+  const open = JSON.parse(snap(chart));
+  assert.equal(open.visibleRange.to, JSON.parse(before).visibleRange.to, 'but not the right edge');
+  assert.equal(open.barSpacing, JSON.parse(before).barSpacing, 'nor the bar spacing');
   chart.setXray(null);
   assert.equal(chart.getState().xray, null);
   assert.equal(snap(chart), before);
@@ -295,13 +299,42 @@ test('crosshair inside the opened candle reads out the minute under it', async (
   const chart = createHeadlessChart({ ...KEPT, timeframe: '1h', barSpacing: 10, loadDetail: async () => Array.from({ length: 60 }, (_, m) => ({ time: from + m * 60, open: 100, high: 100 + m / 100, low: 99.5, close: 100.1 })) });
   chart.setSeries('p', { label: 'X' });
   chart.setHistory('p', Array.from({ length: 200 }, (_, i) => hour(i)));
-  const scene = chart.buildScene(800, 400);
   chart.setXray(from);
   await tick();
+  const scene = chart.buildScene(800, 400);
   const s = chart.getState();
   const wp = xrayWarp({ interval: HOUR, right: s.visibleRange!.to / HOUR, spacing: s.barSpacing }, scene.plotWidth, from)!;
   chart.setCrosshair(wp.A + ((47 + 0.5) * (wp.B - wp.A)) / 60, 100);
   assert.equal(chart.getState().crosshair!.time, from, 'still the opened candle');
   const out = texts(chart.buildScene(800, 400));
   assert.ok(out.some((t) => t.startsWith('06:47  O 100.00  H 100.47')), out.join(' | '));
+});
+
+test('while a candle is open the price scale fits it (10% margin); closing restores the range', async () => {
+  // 40 hours spanning 100 to 4000; the opened hour spans 10.
+  const candles = Array.from({ length: 40 }, (_, i) => ({ time: T + i * HOUR, open: 100 + i * 100, high: 110 + i * 100, low: 100 + i * 100, close: 105 + i * 100 }));
+  const chart = createHeadlessChart({ ...KEPT, timeframe: '1h', barSpacing: 10, loadDetail: async (_id, from) => Array.from({ length: 60 }, (_, m) => ({ time: from + m * 60, open: 2000 + m / 10, high: 2001 + m / 10, low: 2000 + m / 10, close: 2000.5 + m / 10 })) });
+  chart.setSeries('p');
+  chart.setHistory('p', candles);
+  const normal = { ...chart.buildScene(800, 400).range };
+  assert.ok(normal.max - normal.min > 3000, 'the screen spans thousands');
+
+  chart.setXray(T + 19 * HOUR); // low 2000, high 2010
+  const loading = { ...chart.buildScene(800, 400).range };
+  assert.ok(Math.abs(loading.min - 1999) < 1e-9 && loading.max > 2011 - 1e-9 && loading.max < 2014, 'fitted to the parent at once: 10% of its span below, at least 10% above');
+  await tick();
+  const scene = chart.buildScene(800, 400);
+  assert.deepEqual({ ...scene.range }, loading);
+  // The minutes now use the plot's height: the first minute's low and the last one's high are far apart.
+  const bodies = scene.commands.slice(0, scene.count).filter((c) => c.kind === 'rect' && c.w === 1 && c.y >= 0 && c.y + c.h <= scene.plotHeight);
+  const ys = bodies.map((c) => c.y);
+  assert.ok(Math.max(...ys) - Math.min(...ys) > scene.plotHeight * 0.4, 'the detail spans a large part of the plot height');
+  // One scale: the frame lines sit on the parent's high and low.
+  const frame = scene.commands.slice(0, scene.count).filter((c) => c.kind === 'line' && c.dash === 2).map((c) => c.y).sort((a, b) => a - b);
+  const y = (price: number) => Math.round(((scene.range.max - price) / (scene.range.max - scene.range.min)) * scene.plotHeight);
+  assert.deepEqual(frame, [y(2010), y(2000)]);
+  assert.equal(frame[0], 84, 'the high sits below the legend and the readout');
+
+  chart.setXray(null);
+  assert.deepEqual({ ...chart.buildScene(800, 400).range }, normal, 'the normal auto-range is back');
 });

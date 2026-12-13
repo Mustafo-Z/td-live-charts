@@ -122,3 +122,27 @@ One entry per decision: what was chosen, why, and what was tried or rejected.
 - **Rejected:** an HTML button in the demo page. Every other page that embeds the chart would have to build its own.
 - **Rejected:** a DOM button created by `lib/canvas`. It would be reachable by Tab, which is better for accessibility, but it is a second element to position, style, theme and clean up, and the headless chart would not have it. The `End` key covers the keyboard, and the canvas label names it.
 - **Cost:** on 1m a double click now does nothing visible. The button is not announced by a screen reader.
+
+## 20. A tick is a duplicate only if it repeats the tick before it
+- **Chose:** an update is counted as `duplicate` and ignored when its time and price both equal those of the previous update for that series. Nothing further back is compared.
+- **Why:** Twelve Data's tick timestamps are whole minutes on the feed we recorded. Inside one minute, every tick carries the same time, and a price that trades, moves away and trades again produces the same (time, price) pair twice. Those are two real trades. A check against every tick of the minute would drop the second one, and when it is the last tick of the minute the candle would close at the wrong price.
+- **What it still catches:** a feed that repeats its last message, which is the repeat we saw in practice.
+- **Resending a whole batch** does not need the wider check. Every tick of a resent batch is at or behind the newest one, so it can only touch a candle's high and low, which already contain it. Every candle is left unchanged; `test/public-api.test.ts` sends a batch twice and compares.
+- **Rejected:** a set of seen (time, price) pairs per candle. It is more memory per candle and it is wrong for the reason above.
+- **Rejected:** trade ids. The feed does not send any.
+- **Cost:** `ticks` on a candle counts a resent tick again, and a late tick that equals an earlier one is counted as `merged`, not `duplicate`. The prices are right; the counters are approximate.
+
+## 21. An opened candle owns the price scale
+- **Chose:** while a candle is open (X-ray), the price scale fits that candle: its low and high plus 10% of its span on each side. Closing it brings back the normal range of everything visible. Nothing is stored, the range is worked out for each frame from whether a candle is open.
+- **Why:** on 1h, one hour of BTC/USD spanned about 230 while the screen spanned about 3,500. On the screen's scale the sixty minutes were a row of dots 7% of the plot high, and the feature exists to read them.
+- **One scale, not two:** the neighbours are drawn on the same fitted scale, so the minutes line up with the parent's high and low lines and the axis labels are true for everything on screen. Neighbours far from the opened candle's prices run off the top or bottom; they were already squeezed aside.
+- **More room at the top:** the high sits at least 84 px below the top of the plot, so it is not drawn under the legend and the readout that describe it. On a tall plot that is the 10%; on a short one it is more.
+- **Rejected:** a second price scale inside the slot. Two scales side by side make the same height mean two prices.
+- **Cost:** the axis labels can get wider or narrower when the scale changes, so the plot's left edge moves by a few pixels while a candle is open. The right edge, the bar spacing and the stored view do not change, and closing restores the picture exactly (tested).
+
+## 22. Timeframe switch: keep what was visited for 2 minutes, start on hover; do not fetch everything
+- **Chose:** the feed adapter keeps each timeframe's history for 2 minutes after fetching it (`historyTtlMs`). Switching back shows it at once, then asks only for candles from its last complete one on and merges them. `feed.prefetch(timeframe)` starts the request early; the demo calls it when the pointer or the keyboard focus reaches a timeframe button.
+- **Why:** the server answers in a few ms and the network path costs up to about 1 s per request, so the only way to make a switch faster is to not wait for a request after the click.
+- **The last kept candle is left out** when the kept history is shown. It was still forming when it was fetched; shown as it was and then corrected by the refresh, it would be logged as a revision of a closed candle. It comes back with the refresh.
+- **Rejected:** fetching all six timeframes at load. Measured on production for BTC/USD: 10.1 to 11.6 kB gzipped per timeframe above 1m (500 candles each; 1m is 18.8 kB), so 54.6 kB more on every page load, as five more requests, for switches most visitors never make, and the README promises one timeframe at a time. It would also only help the first switch; the second is already covered by the kept copy.
+- **Cost:** on touch there is no hover, so the first visit to a timeframe still waits one round trip. Up to six histories (about 6 x 500 candles as objects) are held for up to 2 minutes; they are dropped on the next fetch after that and when the feed closes.

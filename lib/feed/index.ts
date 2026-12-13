@@ -22,12 +22,22 @@ export interface FeedOptions {
   onOpen?(send: (message: unknown) => void): void;
   onStatus?(status: 'connecting' | 'open' | 'reconnecting' | 'closed'): void;
   baseTimeframe?: string; // timeframe of the live updates, default '1m'
+  // A timeframe's history is kept this long after it was fetched, so switching
+  // back shows it at once; it is then refreshed from its last complete candle
+  // on, merged. Default 120000. 0 keeps nothing.
+  historyTtlMs?: number;
+  // History for `timeframe` is on the chart: 'network' (just fetched) or 'cache'.
+  onHistory?(timeframe: string, source: 'network' | 'cache'): void;
 }
 
 export interface Feed {
+  // Starts the history request for a timeframe the user is about to pick (the
+  // pointer is on its button, say). A switch within historyTtlMs uses the answer.
+  prefetch(timeframe: string): void;
   close(): void;
 }
 
+const FRESH_MS = 3000; // a fetch this recent is used as it is, without a refresh
 const HELD_MAX = 2000; // updates kept while history loads; older ones are covered by the history itself
 
 export function connectFeed(chart: Chart | HeadlessChart, options: FeedOptions): Feed {
@@ -42,15 +52,49 @@ export function connectFeed(chart: Chart | HeadlessChart, options: FeedOptions):
   let loaded = ''; // timeframe whose history is on the chart
   let loading = 0; // (re)connect history loads in flight: live updates are held meanwhile
   const held: Update[] = [];
+  const ttl = options.historyTtlMs ?? 120_000;
+  // Histories fetched in the last `ttl` ms, by timeframe: at most one per timeframe, dropped when old.
+  const kept = new Map<string, { at: number; candles: Promise<Candle[]> }>();
 
   // First load replaces; a reload after a reconnect merges from the last candle
   // on, so nothing is duplicated and the user's zoom and pan are kept.
+  const fetchKept = (timeframe: string): { at: number; candles: Promise<Candle[]> } => {
+    const now = Date.now();
+    for (const [tf, k] of kept) if (now - k.at >= ttl) kept.delete(tf);
+    let entry = kept.get(timeframe);
+    if (!entry) {
+      const made = (entry = { at: now, candles: options.history(timeframe) });
+      if (ttl > 0) kept.set(timeframe, made);
+      made.candles.catch(() => { if (kept.get(timeframe) === made) kept.delete(timeframe); });
+    }
+    return entry;
+  };
   const load = async (): Promise<void> => {
     const { timeframe, series } = chart.getState();
-    const since = loaded === timeframe ? series[id]?.last?.time : undefined;
-    const candles = await options.history(timeframe, since);
+    let since = loaded === timeframe ? series[id]?.last?.time : undefined;
+    let candles: Candle[];
+    if (since !== undefined) candles = await options.history(timeframe, since);
+    else {
+      const entry = fetchKept(timeframe);
+      candles = await entry.candles;
+      if (closed || chart.getState().timeframe !== timeframe) return; // switched again meanwhile
+      const age = Date.now() - entry.at;
+      if (age >= FRESH_MS && candles.length > 1) {
+        // Kept from an earlier visit: show it now, then fetch what changed. Its
+        // last candle was still forming when it was fetched, so it is left out
+        // and comes back with the refresh instead of being "revised" by it.
+        if (!chart.setHistory(id, candles.slice(0, -1), { timeframe })) return;
+        loaded = timeframe;
+        options.onHistory?.(timeframe, 'cache');
+        since = candles[candles.length - 2].time;
+        candles = await options.history(timeframe, since);
+      }
+    }
     if (closed) return;
-    if (chart.setHistory(id, candles, { timeframe, merge: since !== undefined })) loaded = timeframe;
+    if (chart.setHistory(id, candles, { timeframe, merge: since !== undefined })) {
+      loaded = timeframe;
+      if (since === undefined) options.onHistory?.(timeframe, 'network');
+    }
     // Live updates are base-interval candles, so the base series needs the same refetch.
     if (timeframe !== base && since !== undefined) {
       const recent = await options.history(base, since);
@@ -128,6 +172,7 @@ export function connectFeed(chart: Chart | HeadlessChart, options: FeedOptions):
     if (timer) clearTimeout(timer);
     stopWatch();
     held.length = 0;
+    kept.clear();
     if (socket) {
       socket.onopen = socket.onmessage = socket.onclose = null;
       socket.close();
@@ -141,5 +186,8 @@ export function connectFeed(chart: Chart | HeadlessChart, options: FeedOptions):
   chart.on('destroy', close); // chart.destroy() also closes the socket and its timer
   loadHolding();
   connect();
-  return { close };
+  const prefetch = (timeframe: string): void => {
+    if (!closed && ttl > 0 && timeframe !== loaded) fetchKept(timeframe);
+  };
+  return { prefetch, close };
 }

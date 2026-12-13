@@ -63,9 +63,9 @@ function open(symbol: string): void {
       }
       if (since !== undefined) url += `&since=${since}`;
       body ??= await (await fetch(url)).json();
-      if (switching?.tf === tf) switching.ready = true;
       return (body.candles ?? []) as Candle[];
     },
+    onHistory: (tf) => { if (switching?.tf === tf) switching.ready = true; },
     // The server's status message is its heartbeat: silent_ms is how long its upstream has had no tick.
     heartbeat: (m: any) => (m.type === 'status' ? m.silent_ms : undefined),
     onOpen: (send) => send({ type: 'sub', symbol, interval: '1min' }),
@@ -101,6 +101,15 @@ $('tf').addEventListener('click', (e) => {
   if (tf !== timeframe) switching = { tf, t0: performance.now(), ready: false };
   chart.setTimeframe(tf);
 });
+// The pointer or the keyboard focus on a timeframe button usually comes 200 ms or
+// more before the click: the history request starts then. Only that one
+// timeframe is asked for, never all of them.
+const warm = (e: Event) => {
+  const tf = (e.target as HTMLElement).dataset?.tf;
+  if (tf && tf !== timeframe) feed?.prefetch(tf);
+};
+$('tf').addEventListener('pointerover', warm);
+$('tf').addEventListener('focusin', warm);
 $('symbol').addEventListener('change', (e) => open((e.target as HTMLSelectElement).value));
 showTimeframe();
 
