@@ -7,40 +7,72 @@
      `update` event) or from the wrapped browser functions below. -->
 <style>
   * { box-sizing: border-box; }
-  body { margin: 0; background: #0b0e14; color: #c9d1d9; font: 13px/1.4 system-ui, sans-serif; display: grid; grid-template-rows: auto 1fr auto; height: 100dvh; }
-  header, footer { padding: 8px 12px; display: flex; gap: 6px; flex-wrap: wrap; align-items: center; border-bottom: 1px solid #1f2633; }
-  footer { border: 0; border-top: 1px solid #1f2633; gap: 4px 16px; font-variant-numeric: tabular-nums; }
+  body { margin: 0; background: #0b0e14; color: #c9d1d9; font: 13px/1.4 system-ui, sans-serif; }
+  header { padding: 8px 12px; display: flex; gap: 8px 12px; flex-wrap: wrap; align-items: center; border-bottom: 1px solid #1f2633; }
+  h1 { font-size: 14px; margin: 0; font-weight: 600; }
+  h2 { font-size: 12px; margin: 0; font-weight: 600; color: #8b949e; text-transform: uppercase; letter-spacing: .04em; flex-basis: 100%; }
   button, select { background: #131a24; color: #c9d1d9; border: 1px solid #263042; border-radius: 6px; padding: 5px 9px; font: inherit; cursor: pointer; }
   button:hover { border-color: #2469f0; }
-  #chart { min-height: 0; }
-  footer span { color: #8b949e; } footer b { color: #c9d1d9; font-weight: 500; }
-  footer .bad b { color: #f85149; } footer .ok b { color: #3fb950; }
-  #log { flex-basis: 100%; color: #8b949e; min-height: 1.4em; }
+  button:disabled { opacity: .5; cursor: default; }
+  #run { background: #2469f0; border-color: #2469f0; color: #fff; font-weight: 600; }
+  #summary { font-weight: 600; }
+  #summary.ok { color: #3fb950; } #summary.bad { color: #f85149; }
   #pill { margin-left: auto; padding: 3px 10px; border-radius: 999px; font-weight: 600; font-size: 12px; background: #12301c; color: #3fb950; }
   #pill.stale { background: #3a2a07; color: #e3b341; }
   #pill.off { background: #1f2633; color: #8b949e; }
-  @media (max-width: 480px) {
-    header, footer { padding: 6px 8px; gap: 4px; }
-    footer { gap: 1px 10px; font-size: 11px; }
+  main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); height: clamp(360px, calc(100dvh - 215px), 900px); border-bottom: 1px solid #1f2633; }
+  main.solo { grid-template-columns: minmax(0, 1fr); }
+  main.solo #checks { display: none; }
+  #chart { min-height: 0; min-width: 0; }
+  #checks { overflow: auto; border-left: 1px solid #1f2633; padding: 0 10px 8px; }
+  .check { padding: 8px 0; border-bottom: 1px solid #1f2633; display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 2px 8px; }
+  .check .verdict { font-weight: 700; grid-row: span 4; }
+  .check.pass .verdict { color: #3fb950; } .check.fail .verdict { color: #f85149; } .check.wait .verdict { color: #8b949e; }
+  .check .what { color: #e6edf3; }
+  .check pre { margin: 2px 0; padding: 4px 6px; background: #10151d; border-radius: 4px; font: 11px/1.45 ui-monospace, Menlo, Consolas, monospace; color: #9fb4d0; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .check .line { color: #8b949e; overflow-wrap: anywhere; } .check .line b { color: #c9d1d9; font-weight: 500; }
+  .check.fail .got b { color: #f85149; }
+  #hand { padding: 8px 12px; display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+  #log { padding: 0 12px 6px; min-height: 2.8em; color: #e6edf3; }
+  footer { padding: 6px 12px 10px; display: flex; flex-wrap: wrap; gap: 2px 16px; font-variant-numeric: tabular-nums; border-top: 1px solid #1f2633; }
+  footer span { color: #8b949e; } footer b { color: #c9d1d9; font-weight: 500; }
+  footer .bad b { color: #f85149; } footer .ok b { color: #3fb950; }
+  @media (max-width: 760px) {
+    header, #hand { padding: 6px 8px; gap: 4px 6px; }
+    main, main.solo { display: block; height: auto; }
+    #chart { height: 46dvh; min-height: 280px; }
+    #checks { border-left: 0; border-top: 1px solid #1f2633; max-height: none; }
     button, select { padding: 5px 7px; font-size: 12px; }
+    footer { gap: 1px 10px; font-size: 11px; padding: 6px 8px; }
+    #log { padding: 0 8px 6px; }
   }
 </style>
 <header>
-  <button id="duplicates" title="Send the last tick 100 more times">100 duplicates</button>
-  <button id="late" title="Send a tick for a candle that closed 10 minutes ago. The chart keeps a dashed outline of the old candle.">Late tick</button>
-  <button id="ancient" title="Send a tick older than the kept window">Too-old tick</button>
-  <button id="gap" title="The feed says nothing for 5 minutes">5 min gap</button>
-  <button id="reconnect" title="Drop the feed for 3 minutes, then refetch history since the last candle and merge it">Reconnect</button>
-  <button id="burst" title="100,000 ticks in one call stack">Burst 100k</button>
-  <select id="tf" aria-label="Timeframe"></select>
-  <button id="xray" title="Candle X-ray: open the live candle to see its 1-minute candles arrive. Double click (or double tap) any candle above 1m does the same.">X-ray</button>
-  <button id="pause" title="Stop the feed. After 5 seconds the chart says STALE.">Pause feed</button>
-  <button id="destroy" title="destroy() and check that nothing is left registered">destroy()</button>
-  <button id="create">Create again</button>
-  <button id="cycle" title="Create a chart, load history, send 50 updates, resize it, open and close an X-ray, destroy it. 200 times. Then count what tdcharts.js still has registered.">Create and destroy 200 charts</button>
+  <h1>td-live-charts test harness</h1>
+  <button id="run" title="Runs every check below against the library's public API and shows what was expected and what came back">Run all checks</button>
+  <span id="summary">10 checks, public API only. Nothing has run yet.</span>
   <span id="pill" title="Scripted feed: SCRIPTED while updates arrive, STALE when they stop">SCRIPTED</span>
 </header>
-<div id="chart"></div>
+<main class="solo">
+  <div id="chart"></div>
+  <section id="checks" aria-live="polite"></section>
+</main>
+<section id="hand">
+  <h2>Try it by hand</h2>
+  <button id="duplicates" title="Send the last tick 100 more times">Send 100 duplicates</button>
+  <button id="late" title="Send a tick for a candle that closed 10 minutes ago. The chart keeps a dashed outline of the old candle.">Send a late tick</button>
+  <button id="ancient" title="Send a tick older than the kept window">Send a tick that is too old</button>
+  <button id="gap" title="The feed says nothing for 5 minutes">Skip 5 minutes</button>
+  <button id="reconnect" title="Drop the feed for 3 minutes, then refetch history since the last candle and merge it">Drop the connection</button>
+  <button id="burst" title="100,000 ticks in one call stack">Send 100,000 updates</button>
+  <button id="xray" title="Candle X-ray: open the live candle to see its 1-minute candles arrive. Double click (or double tap) any candle above 1m does the same.">Open a candle (X-ray)</button>
+  <button id="pause" title="Stop the feed. After 5 seconds the chart says STALE.">Pause the feed</button>
+  <select id="tf" aria-label="Timeframe"></select>
+  <button id="destroy" title="destroy() and check that nothing is left registered">destroy()</button>
+  <button id="create">Create a new chart</button>
+  <button id="cycle" title="Create a chart, load history, send 50 updates, resize it, open and close an X-ray, destroy it. 200 times. Then count what tdcharts.js still has registered.">Create and destroy 200 charts</button>
+</section>
+<div id="log"></div>
 <footer id="hud"></footer>
 
 <script>
@@ -161,7 +193,8 @@
     const before = chart.getState().series.price;
     for (let i = 0; i < 100; i++) send({ ...lastTick });
     const after = chart.getState().series.price;
-    say(`Sent the last tick 100 more times: duplicates +${after.counters.duplicate - before.counters.duplicate}, candles +${after.candles - before.candles}.`);
+    const ignored = after.counters.duplicate - before.counters.duplicate;
+    say(`100 duplicates sent: ${ignored === 100 ? 'all 100' : ignored + ' of 100'} ignored, candles ${after.candles === before.candles ? 'unchanged' : 'CHANGED'} (${after.candles}).`);
   };
   $('late').onclick = () => {
     if (!chart) return;
@@ -173,11 +206,12 @@
   };
   $('ancient').onclick = () => {
     if (!chart) return;
-    say(`Tick from 30 days ago, older than the 1,440 candles kept: "${send({ time: clock - 30 * 86400, price })}".`);
+    const result = send({ time: clock - 30 * 86400, price });
+    say(`A tick from 30 days ago sent, older than the 1,440 candles kept: the chart answered "${result}" and counted it. Nothing on the chart changed.`);
   };
   $('gap').onclick = () => {
     clock = Math.floor(clock / 60) * 60 + 6 * 60 - 5; // the next tick opens the minute after 5 silent ones
-    say('The feed skips 5 minutes...');
+    say('5 minutes skipped: the next tick opens a candle 5 minutes later, and the empty slots stay on the axis, hatched.');
   };
   $('reconnect').onclick = () => {
     if (!chart || paused) return;
@@ -214,29 +248,31 @@
     if (chart.getState().interval === 60) chart.setTimeframe('15m'); // nothing to open on 1m
     chart.setXray(chart.getState().series.price.last.time);         // the live candle: new minutes appear inside it
   };
-  $('pause').onclick = () => { paused = !paused; $('pause').textContent = paused ? 'Resume feed' : 'Pause feed'; };
+  $('pause').onclick = () => { paused = !paused; $('pause').textContent = paused ? 'Resume the feed' : 'Pause the feed'; say(paused ? 'Feed paused: after 5 seconds without an update the price line turns grey and the pill says STALE.' : 'Feed resumed: the first update clears STALE.'); };
   $('destroy').onclick = () => {
     if (!chart) return;
     chart.destroy();
     chart = null;
     $('pill').textContent = 'NO CHART'; $('pill').className = 'off';
     const left = live.listeners + live.frames.size + live.timers.size + live.observers;
-    say(`destroy(): ${live.listeners} listeners, ${live.frames.size} animation frames, ${live.timers.size} timers, ${live.observers} observers, ${$('chart').childElementCount} DOM nodes left. ${left === 0 ? 'Clean.' : 'LEAK.'}`);
+    say(`destroy() called: ${live.listeners} listeners, ${live.frames.size} animation frames, ${live.timers.size} timers, ${live.observers} observers, ${$('chart').childElementCount} DOM nodes left. ${left === 0 ? 'Clean.' : 'LEAK.'}`);
   };
-  $('create').onclick = create;
+  $('create').onclick = () => create();
 
   // 200 full lifetimes, then count what the library still has registered with
   // the browser. The page's own chart is destroyed first so the counts are
   // absolute: anything above 0 afterwards is a leak.
-  $('cycle').onclick = async () => {
-    if ($('cycle').disabled) return;
-    $('cycle').disabled = true;
+  const frame = () => new Promise((r) => raf(r));
+  const registered = () => live.listeners + live.frames.size + live.timers.size + live.observers;
+  function dropChart() {
     if (chart) { chart.destroy(); chart = null; $('pill').textContent = 'NO CHART'; $('pill').className = 'off'; }
+  }
+  async function cycle200(progress) {
+    dropChart();
     const N = 200;
     const host = document.createElement('div');
-    host.style.cssText = 'position:fixed;right:12px;bottom:130px;width:320px;height:200px;border:1px solid #263042;z-index:5';
+    host.style.cssText = 'position:fixed;right:12px;bottom:12px;width:320px;height:200px;border:1px solid #263042;z-index:5';
     document.body.append(host);
-    const frame = () => new Promise((r) => raf(r));
     const history = historyFor(900).slice(-200);
     const minutes = [...truth.values()];
     let peak = 0, opened = 0;
@@ -252,20 +288,256 @@
       if (c.setXray(history[history.length - 5].time)) opened++;
       await frame();                                   // let it draw, load the detail and observe its size
       c.setXray(null);
-      peak = Math.max(peak, live.listeners + live.frames.size + live.timers.size + live.observers);
+      peak = Math.max(peak, registered());
       c.destroy();
-      if (i % 10 === 9) say(`Create and destroy: ${i + 1} of ${N}...`);
+      if (i % 10 === 9) progress?.(i + 1, N);
     }
     const ms = performance.now() - t0;
     await frame(); await frame();                      // anything still scheduled would show up here
     const nodes = host.childElementCount;
     host.remove();
-    const left = live.listeners + live.frames.size + live.timers.size + live.observers + nodes;
-    say(`${N} charts created and destroyed in ${ms.toFixed(0)} ms (history, 50 updates, resize, X-ray opened ${opened} times, destroy). ` +
-      `Left over from tdcharts.js: ${live.listeners} listeners, ${live.timers.size} timers, ${live.frames.size} animation frames, ${live.observers} ResizeObservers, ${nodes} DOM nodes. ` +
-      `While alive a chart had ${peak} registered. ${left === 0 ? 'Clean.' : 'LEAK.'}`);
-    $('cycle').disabled = false;
+    return { N, ms, opened, peak, nodes, listeners: live.listeners, timers: live.timers.size, frames: live.frames.size, observers: live.observers, left: registered() + nodes };
+  }
+  $('cycle').onclick = async () => {
+    if (busy) return;
+    setBusy(true);
+    const r = await cycle200((i, n) => say(`Create and destroy: ${i} of ${n}...`));
+    say(`${r.N} charts created and destroyed in ${r.ms.toFixed(0)} ms (history, 50 updates, resize, X-ray opened ${r.opened} times, destroy). ` +
+      `Left over from tdcharts.js: ${r.listeners} listeners, ${r.timers} timers, ${r.frames} animation frames, ${r.observers} ResizeObservers, ${r.nodes} DOM nodes. ` +
+      `While alive a chart had ${r.peak} registered. ${r.left === 0 ? 'Clean.' : 'LEAK.'}`);
+    setBusy(false);
   };
+  let busy = false;
+  function setBusy(on) { busy = on; for (const b of document.querySelectorAll('button')) b.disabled = on; }
+
+  // ---- Run all checks ----
+  // Each check builds its own charts with fixed data, so the result does not
+  // depend on the random feed above. `head` is a headless chart: the same core,
+  // with buildScene() to see what would be drawn. `dom` is a real chart on this
+  // page, sent the same calls so the check can be watched. Only exported
+  // functions are used: TDCharts.createChart, createHeadlessChart and their methods.
+  const T0 = 1797120000, MIN = 60;                    // 13 Dec 2026 00:00 UTC
+  const THEME = { gap: '#d2992226', gapHatch: '#d2992280', revision: '#e3b341' };
+  // n one-minute candles between 98.8 and 99.6, the same every time.
+  const fixed = (n, from = T0) => Array.from({ length: n }, (_, i) => {
+    const open = 99 + ((i * 7) % 5) / 10, close = 99 + ((i * 3 + 2) % 5) / 10;
+    return { time: from + i * MIN, open, high: Math.max(open, close) + 0.2, low: Math.min(open, close) - 0.2, close };
+  });
+  function pair(options = {}, history = fixed(120)) {
+    dropChart();
+    $('chart').textContent = '';
+    const opts = { timeframe: '1m', theme: THEME, ...options };
+    const head = TDCharts.createHeadlessChart(opts);
+    const dom = TDCharts.createChart($('chart'), opts);
+    const both = (fn) => { fn(dom); return fn(head); };
+    both((c) => { c.setSeries('price', { type: 'candles', label: 'CHECK' }); c.setHistory('price', history); });
+    head.resize(800, 400);
+    return { head, dom, both, end: () => { head.destroy(); dom.destroy(); } };
+  }
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  const round = (v) => Math.round(v * 1e6) / 1e6;
+
+  const CHECKS = [
+    { what: 'The same tick is sent 100 more times. Every one must be ignored and no candle may be added.',
+      code: "chart.update('price', tick)            // 100 times\nchart.getState().series.price.counters.duplicate",
+      expect: "100 x 'duplicate', candles 121 -> 121",
+      run() {
+        const p = pair();
+        const tick = { time: T0 + 120 * MIN + 5, price: 99.3 };
+        p.both((c) => c.update('price', tick));
+        const before = p.head.getState().series.price.candles;
+        const results = new Set();
+        for (let i = 0; i < 100; i++) results.add(p.both((c) => c.update('price', { ...tick })));
+        const s = p.head.getState().series.price;
+        p.end();
+        return { got: `${s.counters.duplicate} x '${[...results].join("', '")}', candles ${before} -> ${s.candles}`, pass: s.counters.duplicate === 100 && same([...results], ['duplicate']) && s.candles === before };
+      } },
+    { what: 'A tick arrives for a minute that closed 10 minutes ago, above its high. The candle must widen, the change must be logged, and the old candle must stay visible as a dashed outline.',
+      code: "chart.update('price', { time: tenMinutesAgo, price: high + 0.5 })\nchart.on('revision', ...)   chart.getState().integrity.revisions\nheadless.buildScene()       // dashed lines in the revision colour",
+      expect: "'merged', high raised by 0.5, close kept, 1 revision (late), 6 dashed lines",
+      run() {
+        const p = pair();
+        const time = T0 + 110 * MIN;
+        const was = p.head.getCandles('price').find((c) => c.time === time);
+        const events = [];
+        p.head.on('revision', (e) => events.push(e.revision.cause));
+        const result = p.both((c) => c.update('price', { time: time + 30, price: was.high + 0.5 }));
+        const now = p.head.getCandles('price').find((c) => c.time === time);
+        const scene = p.head.buildScene(800, 400);
+        const dashed = scene.commands.slice(0, scene.count).filter((c) => c.kind === 'line' && c.dash > 0 && c.color === THEME.revision).length;
+        const revisions = p.head.getState().integrity.revisions;
+        p.end();
+        return { expectDetail: `'merged', high ${was.high} -> ${was.high + 0.5}, close ${was.close} -> ${was.close}, 1 revision (late), 6 dashed lines`,
+          got: `'${result}', high ${was.high} -> ${now.high}, close ${was.close} -> ${now.close}, ${revisions} revision (${events.join()}), ${dashed} dashed lines`,
+          pass: result === 'merged' && now.high === was.high + 0.5 && now.close === was.close && revisions === 1 && same(events, ['late']) && dashed === 6 };
+      } },
+    { what: 'The chart keeps 100 candles. A tick from 30 days ago is older than all of them: it must be refused and counted, not drawn.',
+      code: "createChart(el, { maxCandles: 100 })\nchart.update('price', { time: thirtyDaysAgo, price })\nchart.getState().integrity.dropped",
+      expect: "'dropped', dropped 1, candles 100 -> 100",
+      run() {
+        const p = pair({ maxCandles: 100 });
+        const before = p.head.getState().series.price.candles;
+        const result = p.both((c) => c.update('price', { time: T0 - 30 * 86400, price: 99 }));
+        const s = p.head.getState();
+        p.end();
+        return { got: `'${result}', dropped ${s.integrity.dropped}, candles ${before} -> ${s.series.price.candles}`, pass: result === 'dropped' && s.integrity.dropped === 1 && before === 100 && s.series.price.candles === 100 };
+      } },
+    { what: 'The feed says nothing for 5 minutes, then sends a tick. The 5 empty slots must stay on the time axis, hatched, and the chart must report the gap.',
+      code: "chart.update('price', { time: sixMinutesLater, price })\nchart.on('gap', ...)   chart.getState().series.price.gaps\nheadless.buildScene()  // one hatched band, 5 slots wide",
+      expect: "'appended', gap event count 5, 5 missing, band 5 slots wide, hatched",
+      run() {
+        const p = pair();
+        const events = [];
+        p.head.on('gap', (g) => events.push(g.count));
+        const result = p.both((c) => c.update('price', { time: T0 + 125 * MIN + 5, price: 99.3 }));
+        const s = p.head.getState();
+        const scene = p.head.buildScene(800, 400);
+        const cmds = scene.commands.slice(0, scene.count);
+        const band = cmds.find((c) => c.kind === 'rect' && c.color === THEME.gap);
+        const hatch = cmds.some((c) => c.kind === 'path' && c.color === THEME.gapHatch && c.n > 0);
+        const slots = band ? band.w / s.barSpacing : 0;
+        p.end();
+        return { got: `'${result}', gap event count ${events.join()}, ${s.series.price.gaps.count} missing, band ${slots} slots wide, ${hatch ? 'hatched' : 'NOT hatched'}`,
+          pass: result === 'appended' && same(events, [5]) && s.series.price.gaps.count === 5 && slots === 5 && hatch };
+      } },
+    { what: 'The connection drops for 9 minutes. One tick arrives after it, leaving a hole; then history is refetched from the last candle and merged. The chart must equal the server\'s candles, with no hole and nothing doubled.',
+      code: "chart.setHistory('price', candlesSinceLast, { timeframe: '1m', merge: true })\nchart.getCandles('price')   chart.getState().series.price.gaps.count",
+      expect: '130 candles equal to the reference, 9 missing -> 0 missing',
+      run() {
+        const reference = fixed(130);
+        reference[119] = { ...reference[119], high: 100.2, close: 100.1 };   // the candle that was still forming when the connection dropped
+        const p = pair({}, fixed(120));
+        p.both((c) => c.update('price', { time: reference[129].time + 1, price: reference[129].open }));
+        const holes = p.head.getState().series.price.gaps.count;
+        p.both((c) => c.setHistory('price', reference.slice(119), { timeframe: '1m', merge: true }));
+        const candles = p.head.getCandles('price');
+        const after = p.head.getState().series.price.gaps.count;
+        p.end();
+        return { got: `${candles.length} candles ${same(candles, reference) ? 'equal to' : 'DIFFERENT from'} the reference, ${holes} missing -> ${after} missing`, pass: same(candles, reference) && holes === 9 && after === 0 };
+      } },
+    { what: 'Zoom in and back out, pan and back, resize and back, 1m to 1h to 1m. After each round trip the visible range, the bar spacing and the price scale must be the numbers they were.',
+      code: "headless.zoomBy(2, 300); headless.zoomBy(0.5, 300)\nheadless.panBy(240); headless.panBy(-240)\nchart.resize(500, 300); chart.resize(800, 400)\nchart.setTimeframe('1h'); chart.setTimeframe('1m')",
+      expect: 'the view and price scale from before the four round trips',
+      run() {
+        const minutes = fixed(600);
+        const hours = Array.from({ length: 10 }, (_, i) => ({ time: T0 + i * 3600, open: 99, high: 99.8, low: 98.6, close: 99.2 }));
+        const p = pair({}, minutes);
+        p.head.panBy(180);                              // start away from the live edge, so nothing is held in place by following
+        const snap = () => {
+          const scene = p.head.buildScene(800, 400), s = p.head.getState();   // the scene first: it settles the price axis width
+          return { from: round(s.visibleRange.from), to: round(s.visibleRange.to), spacing: round(s.barSpacing), min: round(scene.range.min), max: round(scene.range.max), plot: scene.plotWidth };
+        };
+        const start = snap();
+        const trips = {
+          zoom: () => { p.head.zoomBy(2, 300); p.head.zoomBy(0.5, 300); },
+          pan: () => { p.head.panBy(240); p.head.panBy(-240); },
+          resize: () => { p.both((c) => c.resize(500, 300)); p.both((c) => c.resize(800, 400)); },
+          timeframe: () => {
+            p.both((c) => { c.setTimeframe('1h'); c.setHistory('price', hours); });
+            p.both((c) => { c.setTimeframe('1m'); c.setHistory('price', minutes); });
+          },
+        };
+        const moved = [];
+        for (const [name, trip] of Object.entries(trips)) { trip(); if (!same(snap(), start)) moved.push(name); }
+        const end = snap();
+        p.end();
+        const text = (v) => `view ${v.from - T0}..${v.to - T0} s at ${v.spacing} px, prices ${v.min}..${v.max}, plot ${v.plot} px`;
+        return { got: moved.length ? `MOVED after ${moved.join(', ')}: ${text(start)} became ${text(end)}` : `${text(end)}, after all four`, expectDetail: text(start), pass: moved.length === 0 };
+      } },
+    { what: 'Prices are 98.8 to 99.6. One live tick at 100.4 makes the price labels two characters longer. The plot must not get narrower and no candle may move sideways.',
+      code: "chart.update('price', { time, price: 100.4 })\nheadless.buildScene(800, 400).plotWidth",
+      expect: 'plot width and last candle x unchanged, labels 1 -> 2 decimals',
+      run() {
+        const p = pair({}, fixed(50));
+        const lastX = (scene) => Math.max(...scene.commands.slice(0, scene.count).filter((c) => c.kind === 'rect' && c.h < scene.plotHeight && c.x + c.w <= scene.plotWidth && c.y + c.h <= scene.plotHeight).map((c) => c.x));
+        const a = p.head.buildScene(800, 400);
+        const before = { w: a.plotWidth, x: lastX(a), d: a.decimals };
+        p.both((c) => c.update('price', { time: T0 + 49 * MIN + 5, price: 100.4 }));
+        const b = p.head.buildScene(800, 400);
+        const after = { w: b.plotWidth, x: lastX(b), d: b.decimals };
+        p.end();
+        return { got: `plot width ${before.w} -> ${after.w}, last candle x ${before.x} -> ${after.x}, labels ${before.d} -> ${after.d} decimals`, pass: before.w === after.w && before.x === after.x && before.d === 1 && after.d === 2 };
+      } },
+    { what: '100,000 updates arrive in one go. The chart must apply every one, keep to its 1,440-candle cap and draw once, not 100,000 times.',
+      code: "for (const tick of ticks) chart.update('price', tick)   // 100,000\nchart.on('frame', ...)                                  // frames drawn",
+      expect: '100,000 applied, 1 frame, at most 1,440 candles',
+      async run() {
+        const p = pair({ maxCandles: 1440 });
+        await frame(); await frame();                   // the history frame is drawn before counting starts
+        let frames = 0;
+        p.dom.on('frame', () => frames++);
+        let t = T0 + 120 * MIN, price = 99, applied = 0;
+        const t0 = performance.now();
+        for (let i = 0; i < 100000; i++) {
+          const r = p.dom.update('price', { time: (t += 5), price: (price += ((i * 13) % 11 - 5) / 100) });
+          if (r === 'appended' || r === 'updated') applied++;
+        }
+        const ms = performance.now() - t0;
+        await frame(); await frame();
+        const candles = p.dom.getState().series.price.candles;
+        p.end();
+        return { got: `${applied.toLocaleString('en')} applied in ${ms.toFixed(0)} ms, ${frames} frame, ${candles.toLocaleString('en')} candles`, pass: applied === 100000 && frames === 1 && candles <= 1440 };
+      } },
+    { what: 'A tick arrives with its time in milliseconds instead of seconds, which would be the year 58,000. It must be refused, and the chart must stay on the newest real candle.',
+      code: "chart.update('price', { time: Date.now(), price })   // ms, not s\nchart.getState().series.price.last.time",
+      expect: "'invalid', invalid 1, last candle and view unchanged",
+      run() {
+        const p = pair();
+        const before = p.head.getState();
+        const result = p.both((c) => c.update('price', { time: (T0 + 120 * MIN) * 1000, price: 99.3 }));
+        const s = p.head.getState();
+        const unchanged = s.series.price.last.time === before.series.price.last.time && same(s.visibleRange, before.visibleRange) && s.series.price.candles === before.series.price.candles;
+        p.end();
+        return { got: `'${result}', invalid ${s.series.price.counters.invalid}, last candle and view ${unchanged ? 'unchanged' : 'CHANGED'}`, pass: result === 'invalid' && s.series.price.counters.invalid === 1 && unchanged };
+      } },
+    { what: '200 charts are created, loaded, updated, resized, opened with X-ray and destroyed. Afterwards the library must have nothing registered with the browser.',
+      code: "chart.destroy()   // 200 charts, one after another\n// counted by wrapping addEventListener, setTimeout,\n// requestAnimationFrame and ResizeObserver before tdcharts.js loads",
+      expect: '0 listeners, 0 timers, 0 animation frames, 0 ResizeObservers, 0 DOM nodes',
+      async run(row) {
+        const r = await cycle200((i, n) => { row.querySelector('.got b').textContent = `${i} of ${n}...`; });
+        return { got: `${r.listeners} listeners, ${r.timers} timers, ${r.frames} animation frames, ${r.observers} ResizeObservers, ${r.nodes} DOM nodes (${r.peak} while a chart is alive)`, pass: r.left === 0 };
+      } },
+  ];
+
+  const esc = (t) => String(t).replace(/[&<>]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[ch]));
+  function drawChecks() {
+    $('checks').innerHTML = CHECKS.map((k, i) => `<div class="check wait" id="check${i}"><span class="verdict">...</span>
+      <div class="what">${i + 1}. ${esc(k.what)}</div><pre>${esc(k.code)}</pre>
+      <div class="line">expected <b>${esc(k.expect)}</b></div><div class="line got">got <b>not run yet</b></div></div>`).join('');
+    document.querySelector('main').classList.remove('solo');
+  }
+  async function runAll() {
+    if (busy) return;
+    setBusy(true);
+    const wasPaused = paused;
+    paused = true;                                      // the scripted feed waits while the checks own the chart area
+    drawChecks();
+    $('summary').className = ''; $('summary').textContent = 'Running...';
+    say('Running the checks. Each one builds its own chart with fixed data, so the result is the same every time.');
+    let passed = 0;
+    const t0 = performance.now();
+    for (let i = 0; i < CHECKS.length; i++) {
+      const row = $('check' + i);
+      let result;
+      try { result = await CHECKS[i].run(row); } catch (e) { result = { got: 'threw: ' + (e?.message ?? e), pass: false }; }
+      row.className = 'check ' + (result.pass ? 'pass' : 'fail');
+      row.querySelector('.verdict').textContent = result.pass ? 'PASS' : 'FAIL';
+      row.querySelector('.got b').textContent = result.got;
+      if (result.expectDetail) row.querySelector('.line b').textContent = result.expectDetail;
+      if (result.pass) passed++;
+      await frame();                                    // the page shows each result as it comes
+    }
+    const ms = performance.now() - t0;
+    $('summary').textContent = `${passed} of ${CHECKS.length} passed in ${ms.toFixed(0)} ms`;
+    $('summary').className = passed === CHECKS.length ? 'ok' : 'bad';
+    document.body.dataset.checks = `${passed}/${CHECKS.length}`;
+    setBusy(false);
+    paused = wasPaused;
+    $('chart').textContent = '';
+    create();
+    say(`${passed} of ${CHECKS.length} checks passed in ${ms.toFixed(0)} ms. The scripted feed is running again; the buttons above do the same things one at a time.`);
+  }
+  $('run').onclick = runAll;
 
   // ---- visible counters ----
   setInterval(() => {
@@ -273,16 +545,14 @@
     const p = s?.series.price;
     const c = p?.counters ?? {};
     const cell = (label, value, cls = '') => `<span class="${cls}">${label} <b>${value ?? 0}</b></span>`;
-    const registered = live.listeners + live.frames.size + live.timers.size + live.observers;
     $('hud').innerHTML = [
       cell('sent', sent.toLocaleString()), cell('appended', c.appended), cell('updated', c.updated), cell('merged', c.merged), cell('inserted', c.inserted),
       cell('duplicates', c.duplicate), cell('dropped', c.dropped), cell('invalid', c.invalid),
       cell('candles', p?.candles), cell('missing intervals', s?.integrity.gaps), cell('revisions', s?.integrity.revisions), cell('stale', s ? s.integrity.stale : '-'), cell('following', s ? s.following : '-'),
       cell('listeners', live.listeners), cell('observers', live.observers), cell('pending timers', live.timers.size),
-      cell('chart', chart ? 'alive' : 'destroyed', chart ? '' : registered ? 'bad' : 'ok'),
-      '<div id="log">' + $('log')?.textContent + '</div>',
+      cell('chart', chart ? 'alive' : 'destroyed', chart ? '' : registered() ? 'bad' : 'ok'),
     ].join('');
   }, 250);
-  $('hud').innerHTML = '<div id="log"></div>';
   create();
+  if (new URLSearchParams(location.search).has('run')) runAll();
 </script>

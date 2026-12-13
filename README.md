@@ -8,7 +8,7 @@ deploy's, which builds and runs from source; none is in the bundle. One TypeScri
 feeds the demo.
 
 - **Live demo:** https://tdcharts.mziyo.com (BTC/USD, pill says LIVE, REPLAY or SIM)
-- **Test harness:** https://tdcharts.mziyo.com/examples/harness.html (one button per failure)
+- **Test harness:** https://tdcharts.mziyo.com/examples/harness.html?run=1 (runs 10 checks through the public API and prints expected, got and PASS or FAIL for each; then one button per failure to try by hand)
 - **Embedded views:** https://tdcharts.mziyo.com/examples/embed.html (in page content, and in a resizable iframe the way a WebView hosts a page)
 - **Why each choice:** [DECISIONS.md](DECISIONS.md) (24 entries, each with what was rejected, and a [list of what didn't work](DECISIONS.md#what-didnt-work) at the top). Research: [RESEARCH.md](RESEARCH.md). Brief: [BRIEF.md](BRIEF.md).
 
@@ -128,7 +128,7 @@ nothing widens. On the live candle, new minutes appear as they arrive. The view 
 exact picture. Decision [12](DECISIONS.md#12-original-feature-b-candle-x-ray).
 
 To see them in one minute: open the [harness](https://tdcharts.mziyo.com/examples/harness.html)
-and press **Late tick**, **5 min gap**, **Pause feed**, **X-ray**.
+and press **Send a late tick**, **Skip 5 minutes**, **Pause the feed**, **Open a candle (X-ray)**.
 
 ## Architecture
 
