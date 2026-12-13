@@ -37,3 +37,34 @@ Every time something breaks, append an entry: what broke, the fix, and the gener
 ## 2026-12-13 13:56  Cloudflare and the page
 - Checked: `Cache-Control: no-cache, no-transform` on every HTML page. Before the deploy the HTML served for `/` contained one line matching `cloudflare|cdn-cgi` (I counted it and did not save it). After: none in the HTML (curl with a desktop and an iPhone user agent, 4 fetches) and no script or request to cloudflareinsights.com or /cdn-cgi/ in Chrome, desktop and phone size, on `/` and on the harness.
 - Not known: whether the header did it or the injection is sampled or set per visitor. The zone settings are not visible from here.
+
+## 2026-12-13 14:35  Timeframe switch: one round trip after every click
+- Broke: every switch waited for one /api/candles request after the click. The server answers in a few ms; the network path costs 0.5 s from my VM and about 1 s from the phone.
+- Fix: the feed adapter keeps a visited timeframe's history for 2 minutes and shows it at once, then refetches from its last complete candle with `merge: true`; the request for a timeframe starts when the pointer or the focus reaches its button (DECISIONS.md 22). Only that timeframe is requested, never all six.
+- Measured: the page's own "timeframe switch" number (click to the first frame on the new timeframe), production, Chrome over DevTools protocol from my VM, 1280x720, sequence 1m -> 1h -> 1m -> 1h -> 1m.
+
+  | Switch | Before (7a3a4f2) | After, pointer on the button 250 ms before the click | After, click with no hover |
+  |---|---|---|---|
+  | 1m -> 1h, first visit | 550 to 554 ms | 270 to 423 ms | 522 ms |
+  | 1h -> 1m, back | 814 to 829 ms | 5 ms | 9 ms |
+  | 1m -> 1h, second visit | 727 to 731 ms | 4 to 10 ms | 9 ms |
+  | 1h -> 1m, back again | 808 to 833 ms | 6 to 16 ms | 15 ms |
+
+  Three runs after, two before. Revisions logged by the refetches: 0.
+- From the owner's phone and desktop, before: 2,018 ms (1m -> 1h, desktop HUD) and 906 to 946 ms (phone). I cannot measure "after" from there. A phone has no hover, so expect the "click with no hover" column: the first visit still costs one round trip, every return within 2 minutes costs none.
+- Each return makes two small requests afterwards (the timeframe since its last complete candle, and the 1-minute candles since then). They do not delay the picture.
+- Rule: a number the user waits for should not include a request whose answer the page already had.
+
+## 2026-12-13 14:35  Mobile pass at 375x812
+Chrome, emulated touch (`Emulation.setTouchEmulationEnabled`, device scale 3), input sent as real touch events over the DevTools protocol, not as synthetic JS events. Run on the local replay build and again on production after the deploy. The owner repeated the list on a real Android phone (Chrome): all passed.
+- Header: was 150 px high (5 rows). Fixed: pill and links share a row, the hint goes last in smaller type. Now 109 px. No horizontal scroll (page width 375).
+- Stats strip: was 122 px (4 rows). Fixed: tighter gaps, 11 px type. Now 57 px. The chart went from 540 to 646 px high.
+- One-finger pan: 120 px drag moved the view 15 candles, bar spacing unchanged, following turned off.
+- Pinch: fingers 60 px apart moved to 188 px apart, bar spacing 8 -> 25.
+- Long press (700 ms): crosshair and OHLC readout appear and follow the finger.
+- Latest button: appears after the pan, a tap returns to the newest candle.
+- Double tap on a 1h candle: X-ray opens with 60/60 minutes, the view is unchanged; a second double tap closes it.
+- X-ray on the phone, found and fixed: with the scale fitted to the candle, its high was drawn under the legend and the two-line readout. The high now sits at least 84 px below the top of the plot (DECISIONS.md 21).
+- Harness: header was 148 px and footer 164 px. Fixed the same way: 107 and 109 px, chart 499 -> 595 px. Late tick and 5 min gap show the ghost and the hatch. No horizontal scroll.
+- Not checked in emulation: timeframe buttons are 32 px high, under the 44 px usually recommended for touch. They worked on the owner's phone; I left them.
+- Not done: two-finger pan while pinching, landscape.
