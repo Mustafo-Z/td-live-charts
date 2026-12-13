@@ -5,6 +5,11 @@ import type { Candle, Counters, Gaps, Tick, Update, UpdateResult } from './types
 
 export const isTick = (u: Update): u is Tick => 'price' in u;
 
+// 2100-01-01 in UNIX seconds. A later time is almost always milliseconds passed as
+// seconds; accepted, it would open a candle 50,000 years ahead and the live edge
+// would follow it for good.
+export const MAX_TIME = 4_102_444_800;
+
 export function newCounters(): Counters {
   return { appended: 0, updated: 0, merged: 0, inserted: 0, duplicate: 0, dropped: 0, invalid: 0 };
 }
@@ -31,16 +36,19 @@ export class SeriesStore {
   }
 
   // Replaces the series. Input may be unsorted or repeat a time; the last one wins.
-  setHistory(history: readonly Candle[]): void {
+  // Returns how many candles were invalid and left out, so the caller can count them.
+  setHistory(history: readonly Candle[]): number {
     this.candles.clear();
     this.evicted = false;
     this.prevTickTime = this.prevTickPrice = NaN;
-    const sorted = history.filter(valid).map((c, i) => ({ c, i })).sort((a, b) => a.c.time - b.c.time || a.i - b.i);
+    const kept = history.filter(valid);
+    const sorted = kept.map((c, i) => ({ c, i })).sort((a, b) => a.c.time - b.c.time || a.i - b.i);
     for (const { c } of sorted) this.write(this.bucket(c.time), c.open, c.high, c.low, c.close, c.time);
     // Every candle but the newest is complete: its close is final, so a tick
     // that turns up later can widen its high or low but not replace its close.
     for (let i = 0; i < this.candles.length - 1; i++) this.lastTs[i] = this.candles.time[i] + this.interval;
     this.trim();
+    return history.length - kept.length;
   }
 
   apply(u: Update): UpdateResult {
@@ -67,7 +75,7 @@ export class SeriesStore {
 
   // One trade price: it opens a candle or widens the one for its time.
   applyTick(t: Tick): UpdateResult {
-    if (!Number.isFinite(t.time) || !Number.isFinite(t.price)) return 'invalid';
+    if (!Number.isFinite(t.time) || !Number.isFinite(t.price) || t.time >= MAX_TIME) return 'invalid';
     if (t.time === this.prevTickTime && t.price === this.prevTickPrice) return 'duplicate';
     const k = this.candles;
     const time = this.bucket(t.time);
@@ -134,7 +142,7 @@ export class SeriesStore {
 }
 
 function valid(c: Candle): boolean {
-  return Number.isFinite(c.time) && Number.isFinite(c.open) && Number.isFinite(c.high) && Number.isFinite(c.low) && Number.isFinite(c.close);
+  return Number.isFinite(c.time) && c.time < MAX_TIME && Number.isFinite(c.open) && Number.isFinite(c.high) && Number.isFinite(c.low) && Number.isFinite(c.close);
 }
 
 // Missing intervals between the first and last candle of any sorted columns.

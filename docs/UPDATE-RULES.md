@@ -16,7 +16,7 @@ is UNIX seconds. An update belongs to the interval `floor(time / interval) * int
 | an older interval that has no candle (it was a gap)    | `inserted`  | A candle is inserted at its place in time order. |
 | the same thing again                                   | `duplicate` | Ignored and counted. |
 | an interval older than the kept window                 | `dropped`   | Ignored and counted. |
-| a non-finite time or price                             | `invalid`   | Ignored and counted. |
+| a non-finite time or price, or a time after 2100       | `invalid`   | Ignored and counted, in `setHistory` too. A time after 2100 is nearly always milliseconds passed as seconds. |
 
 Details:
 
@@ -24,6 +24,11 @@ Details:
   time is not older than the tick that set the current close, so a late tick can
   widen an old candle but cannot move its close. Ticks with the same timestamp
   are applied in arrival order (the feed's timestamps are sometimes whole minutes).
+- **Resent ticks.** Safe when every tick has its own timestamp. When ticks share
+  one, a resent tick cannot be told from a new trade at that time: it becomes the
+  close again, and if that changes a closed candle the change is logged as a
+  revision. A source that resends should send whole candles (our server does) or
+  a sequence number.
 - **Candle into a candle.** A candle from the source replaces the stored candle for
   its interval.
 - **Duplicate.** For ticks: the same time and price as the previous tick (the

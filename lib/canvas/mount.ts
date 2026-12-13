@@ -32,6 +32,7 @@ export function mount(container: HTMLElement, core: ChartCore, font: string): Mo
   let height = 0;
   let dpr = 1;
   let frame = 0; // pending requestAnimationFrame id, 0 when idle
+  let live = true; // false once destroy() has run: resize() and invalidate() do nothing
 
   const draw = () => {
     frame = 0;
@@ -40,15 +41,17 @@ export function mount(container: HTMLElement, core: ChartCore, font: string): Mo
     core.painted();
   };
   const invalidate = () => {
-    if (!frame) frame = requestAnimationFrame(draw);
+    if (live && !frame) frame = requestAnimationFrame(draw);
   };
   d.add(() => {
+    live = false;
     if (frame) cancelAnimationFrame(frame);
     frame = 0;
   });
 
   // With no arguments the chart fills its container; with them it takes a fixed size.
   const resize = (w?: number, h?: number) => {
+    if (!live) return;
     if (w !== undefined && h !== undefined) {
       canvas.style.width = `${w}px`;
       canvas.style.height = `${h}px`;

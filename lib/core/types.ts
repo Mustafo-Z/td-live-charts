@@ -24,7 +24,7 @@ export type UpdateResult =
   | 'inserted' // older, filled an empty slot
   | 'duplicate' // changed nothing
   | 'dropped' // older than the kept window
-  | 'invalid'; // not finite numbers
+  | 'invalid'; // not finite numbers, or a time after 2100 (milliseconds passed as seconds)
 
 export type Counters = Record<UpdateResult, number>;
 

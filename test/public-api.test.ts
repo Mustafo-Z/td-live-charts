@@ -1,0 +1,143 @@
+// A judge's harness: only what the package exports, no core imports. Each test
+// is an edge case from the brief, checked from the outside.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createChart, createHeadlessChart, type Candle } from '../lib/index.ts';
+
+const T = 1_797_120_000; // a UTC midnight
+const M = 60;
+const c = (time: number, o: number, h = o, l = o, cl = o): Candle => ({ time, open: o, high: h, low: l, close: cl });
+const hist = (n: number, from = T, step = M) => Array.from({ length: n }, (_, i) => c(from + i * step, 100 + i, 101 + i, 99 + i, 100.5 + i));
+const quiet = { now: () => (T + 100_000) * 1000, set: () => 0, clear: () => {} };
+
+// A browser in which a removed canvas measures 0 x 0, as real ones do.
+function fakeBrowser() {
+  const g = globalThis as any;
+  const saved = ['window', 'document', 'ResizeObserver', 'requestAnimationFrame', 'cancelAnimationFrame'].map((k) => [k, g[k]] as const);
+  const frames = new Map<number, () => void>();
+  let n = 0;
+  let attached = false;
+  const target = () => ({ addEventListener() {}, removeEventListener() {} });
+  g.window = { ...target(), devicePixelRatio: 2 };
+  g.document = {
+    createElement: () => ({
+      ...target(), style: {}, width: 0, height: 0, setAttribute() {}, setPointerCapture() {},
+      getContext: () => new Proxy({}, { get: () => () => {}, set: () => true }),
+      getBoundingClientRect: () => ({ left: 0, top: 0, width: attached ? 800 : 0, height: attached ? 400 : 0 }),
+      remove() { attached = false; },
+    }),
+  };
+  g.ResizeObserver = class { observe() {} disconnect() {} };
+  g.requestAnimationFrame = (fn: () => void) => { frames.set(++n, fn); return n; };
+  g.cancelAnimationFrame = (i: number) => { frames.delete(i); };
+  return { frames, container: { appendChild() { attached = true; } } as any, restore: () => { for (const [k, v] of saved) g[k] = v; } };
+}
+
+test('calls made after destroy() schedule nothing', () => {
+  const b = fakeBrowser();
+  try {
+    const late: string[] = [];
+    const after = (name: string, fn: (chart: ReturnType<typeof createChart>) => void) => {
+      const chart = createChart(b.container, {});
+      chart.setSeries('p');
+      chart.setHistory('p', hist(50));
+      chart.destroy();
+      assert.equal(b.frames.size, 0);
+      fn(chart);
+      if (b.frames.size) late.push(name);
+      b.frames.clear();
+    };
+    after('resize(300, 200)', (ch) => ch.resize(300, 200));
+    after('resize()', (ch) => ch.resize());
+    after('setTimeframe', (ch) => ch.setTimeframe('1h'));
+    after('setSeries', (ch) => ch.setSeries('q'));
+    after('setXray', (ch) => ch.setXray(T));
+    after('update', (ch) => ch.update('p', { time: T + 3600, price: 1 }));
+    assert.deepEqual(late, [], `scheduled a frame after destroy(): ${late.join(', ')}`);
+  } finally {
+    b.restore();
+  }
+});
+
+test('a destroyed chart takes no new series', () => {
+  const chart = createHeadlessChart({ timers: quiet });
+  chart.setSeries('p');
+  chart.destroy();
+  chart.setSeries('q');
+  assert.deepEqual(Object.keys(chart.getState().series), []);
+});
+
+test('a millisecond timestamp is rejected instead of taking over the live edge', () => {
+  const chart = createHeadlessChart({ timers: quiet });
+  chart.setSeries('p');
+  chart.resize(800, 400);
+  chart.setHistory('p', [...hist(100), c((T + 100 * M) * 1000, 300)]); // one candle in milliseconds
+  assert.equal(chart.getState().series.p.candles, 100);
+  assert.equal(chart.getState().series.p.counters.invalid, 1, 'setHistory counts the candle it left out');
+  assert.equal(chart.update('p', { time: (T + 100 * M) * 1000, price: 200 }), 'invalid');
+  assert.equal(chart.update('p', c((T + 100 * M) * 1000, 200)), 'invalid');
+  assert.equal(chart.update('p', { time: T + 100 * M + 5, price: 200 }), 'appended');
+  const s = chart.getState();
+  assert.equal(s.series.p.last!.time, T + 100 * M);
+  assert.equal(s.integrity.gaps, 0);
+  assert.equal(s.series.p.counters.invalid, 3);
+});
+
+// Distinct timestamps only: ticks that share one cannot be told from new trades (docs/UPDATE-RULES.md).
+test('a resent batch of ticks with distinct timestamps leaves every candle as it was', () => {
+  const chart = createHeadlessChart({ timers: quiet });
+  chart.setSeries('p');
+  const ticks = [{ time: T + 1, price: 10 }, { time: T + 30, price: 12 }, { time: T + 61, price: 11 }, { time: T + 62, price: 10.5 }];
+  for (const t of ticks) chart.update('p', t);
+  const before = chart.getState().series.p.last;
+  for (const t of ticks) chart.update('p', t); // the feed resends after a reconnect
+  assert.deepEqual(chart.getState().series.p.last, before);
+  assert.equal(chart.getState().integrity.revisions, 0);
+});
+
+test('scales hold across resize, a timeframe round trip and a zoom round trip', () => {
+  const chart = createHeadlessChart({ timers: quiet });
+  chart.setSeries('p');
+  chart.resize(800, 400);
+  chart.setHistory('p', hist(1500));
+  chart.buildScene();
+  chart.panBy(300); // off the live edge
+  const a = chart.getState();
+  chart.resize(500, 400);
+  chart.buildScene();
+  const b = chart.getState();
+  assert.equal(b.visibleRange!.to, a.visibleRange!.to, 'resize keeps the right edge');
+  assert.equal(b.barSpacing, a.barSpacing, 'resize keeps the bar spacing');
+  chart.resize(800, 400);
+  chart.buildScene();
+  const before = chart.getState().visibleRange!;
+  chart.setTimeframe('5m');
+  chart.setHistory('p', hist(400, T, 5 * M), { timeframe: '5m' });
+  chart.buildScene();
+  chart.setTimeframe('1m');
+  chart.setHistory('p', hist(1500));
+  chart.buildScene();
+  const back = chart.getState().visibleRange!;
+  assert.ok(Math.abs(back.to - before.to) < 1 && Math.abs(back.from - before.from) < 1, 'timeframe round trip');
+  chart.zoomBy(2, 400);
+  chart.zoomBy(0.5, 400);
+  const z = chart.getState().visibleRange!;
+  assert.ok(Math.abs(z.to - before.to) < 1 && Math.abs(z.from - before.from) < 1, 'zoom round trip');
+});
+
+test('a late 1-minute candle on 1h widens the shown hour; a 6-minute hole is reported', () => {
+  const chart = createHeadlessChart({ timeframe: '1h', timers: quiet });
+  chart.setSeries('p');
+  const gaps: number[] = [];
+  chart.on('gap', (e) => gaps.push(e.count));
+  chart.setHistory('p', hist(10, T, 3600), { timeframe: '1h' });
+  chart.setHistory('p', hist(30, T + 9 * 3600), { timeframe: '1m' });
+  chart.update('p', c(T + 9 * 3600 + 5 * M, 100, 500, 50, 100));
+  const last = chart.getState().series.p.last!;
+  assert.equal(last.high, 500);
+  assert.equal(last.low, 50);
+  chart.setTimeframe('1m');
+  chart.setHistory('p', hist(30, T + 9 * 3600));
+  chart.update('p', c(T + 9 * 3600 + 36 * M, 1)); // minutes 30 to 35 missing
+  assert.deepEqual(gaps, [6]);
+});

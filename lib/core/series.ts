@@ -62,7 +62,7 @@ export class Series {
     const store = interval === this.baseInterval ? this.base : interval === this.interval ? this.hist : null;
     if (!store) return false;
     if (!merge) {
-      store.setHistory(candles);
+      this.counters.invalid += store.setHistory(candles); // left out, but counted, as in a merge
       this.rebuild();
       return true;
     }

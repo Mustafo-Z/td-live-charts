@@ -68,7 +68,7 @@ export class ChartCore {
     this.#max = options.maxCandles ?? 5000;
     this.#timeframe = options.timeframe ?? '1m';
     this.#view = { interval: intervalOf(this.#timeframe), right: 0, spacing: options.barSpacing ?? 8 };
-    this.#invalidate = onInvalidate;
+    this.#invalidate = () => { if (!this.#destroyed) onInvalidate(); }; // nothing is drawn after destroy()
     this.#honest = options.honestData ?? true;
     this.#timers = options.timers ?? defaultTimers();
     this.#staleAfter = options.staleAfterMs ?? 15_000;
@@ -80,6 +80,7 @@ export class ChartCore {
   // ---- data ----
 
   setSeries(id: string, options: SeriesOptions = {}): void {
+    if (this.#destroyed) return;
     const existing = this.#series.get(id);
     if (existing) {
       existing.options = { ...existing.options, ...options };
@@ -149,6 +150,7 @@ export class ChartCore {
   // Keeps the time at anchorX in place. Default: where the pointer last was on
   // the chart, else the right edge. On the live edge the view stays on it.
   setTimeframe(timeframe: string, anchorX?: number): void {
+    if (this.#destroyed) return;
     const interval = intervalOf(timeframe);
     if (timeframe === this.#timeframe) return;
     const following = this.#following();
