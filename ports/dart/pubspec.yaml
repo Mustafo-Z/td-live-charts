@@ -1,0 +1,8 @@
+name: td_live_charts_core
+description: The data layer of td-live-charts in Dart - candle store, update rules, timeframe aggregation. No rendering.
+version: 0.1.0
+publish_to: none
+environment:
+  sdk: ^3.0.0
+dev_dependencies:
+  test: ^1.25.0

@@ -177,7 +177,7 @@ server and the build, and none of them is in the bundle.
 |---|---|---|
 | Live feed, scales, edge cases | [lib/core/store.ts](lib/core/store.ts) and [docs/UPDATE-RULES.md](docs/UPDATE-RULES.md) (what happens to every kind of update); [timescale.ts](lib/core/timescale.ts), [pricescale.ts](lib/core/pricescale.ts); reconnect in [lib/feed/index.ts](lib/feed/index.ts) | `test/core-store.test.ts`, `core-scales.test.ts`, `core-view.test.ts`, `feed.test.ts`; harness buttons: 100 duplicates, late tick, too-old tick, gap, reconnect, 100k burst |
 | API, integration, cleanup | [lib/index.ts](lib/index.ts) (the whole public surface, 108 lines); [examples/](examples/) for vanilla JS, embedded in a page and in a resizable iframe ([embed.html](https://tdcharts.mziyo.com/examples/embed.html)), TypeScript; touch in [lib/canvas/input.ts](lib/canvas/input.ts); [disposables.ts](lib/canvas/disposables.ts) | `test/destroy.test.ts`; the harness counts listeners, frames, timers and observers after `destroy()` and shows 0, also after 200 charts in a row ([measured below](#cleanup-measured)) |
-| Architecture, portability | `lib/core/` has its own tsconfig without DOM types, so a DOM call in it does not compile; the painter is 52 lines | [docs/PORTING.md](docs/PORTING.md): the core to Dart/Flutter; every test runs headless in Node; the update rules are also data, [test/vectors/update-rules.json](test/vectors/update-rules.json) (42 cases), which a port must pass |
+| Architecture, portability | `lib/core/` has its own tsconfig without DOM types, so a DOM call in it does not compile; the painter is 52 lines | [docs/PORTING.md](docs/PORTING.md): the core to Dart/Flutter; every test runs headless in Node; the update rules are also data, [test/vectors/update-rules.json](test/vectors/update-rules.json) (42 cases), which a port must pass; [ports/dart](ports/dart) is the store and the update rules in Dart and passes them with `dart test` |
 | Product judgment, original features | [RESEARCH.md](RESEARCH.md), features A and B above | `test/honest.test.ts`, `test/xray.test.ts`, the harness |
 | Decision-making | [DECISIONS.md](DECISIONS.md): chose / why / rejected / cost for each, including what changed on the way | entries 3 and 6 record a first plan that was dropped; 12 records the rejected gestures and designs |
 | Data hygiene | next section | `getState()` is frozen and has no series; nothing on `window` |
@@ -270,7 +270,7 @@ production caches `.js` and `.css` for 4 hours.
 - **A late tick repeated exactly** is counted as `merged`, not `duplicate`.
 - **UTC only.** No time-zone setting, no indicators, no drawing tools, no multiple panes: left out on purpose, [decision 14](DECISIONS.md#14-left-out).
 - **Not published to npm.** Use `dist/lib` or the single file.
-- **The Flutter port is a guide, not code:** [docs/PORTING.md](docs/PORTING.md). What a port must pass is code: [test/vectors/update-rules.json](test/vectors/update-rules.json).
+- **The Dart port is the data layer only:** [ports/dart](ports/dart) has the store, the update rules and the timeframe aggregation, and passes the 42 shared cases with `dart test`. The view, scales, scene and painter are not ported; for those, [docs/PORTING.md](docs/PORTING.md) is a guide, not code. No Flutter widget was built.
 
 ## Run
 

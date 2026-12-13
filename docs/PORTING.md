@@ -137,7 +137,7 @@ Each case is:
 
 The strings `"NaN"`, `"Infinity"` and `"-Infinity"` stand for those numbers, which JSON cannot hold. Times are UNIX seconds.
 
-`test/vectors.test.ts` (47 lines) runs every case through the exported API. **A Flutter port is correct on the data layer when the same JSON passes in `dart test`**: read the file, do the same calls, compare. It needs no rendering, so it is the first thing to make green. The expected result of each update was written by hand from [UPDATE-RULES.md](UPDATE-RULES.md); the final candles and counters were recorded from this implementation and checked by reading.
+`test/vectors.test.ts` (47 lines) runs every case through the exported API. **A Flutter port is correct on the data layer when the same JSON passes in `dart test`**: read the file, do the same calls, compare. It needs no rendering, so it is the first thing to make green. [ports/dart](../ports/dart) does exactly that for `columns`, `store` and `series` (without revisions): 43 of 43 with Dart 3.14.3. The rest of this guide has not been compiled. The expected result of each update was written by hand from [UPDATE-RULES.md](UPDATE-RULES.md); the final candles and counters were recorded from this implementation and checked by reading.
 
 ## Order of work
 
