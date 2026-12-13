@@ -20,7 +20,7 @@ export function mount(container: HTMLElement, core: ChartCore, font: string): Mo
   canvas.setAttribute('aria-label', 'Price chart. Drag or use the left and right arrow keys to move. Scroll or press plus or minus to zoom. Double-click a candle to see the 1-minute candles inside it; Escape closes it. End returns to the newest candle.');
   // A visible focus ring for keyboard users; a mouse click does not show it.
   d.listen(canvas, 'focus', () => {
-    if (canvas.matches(':focus-visible')) canvas.style.outline = '2px solid #58a6ff';
+    if (canvas.matches(':focus-visible')) canvas.style.outline = '2px solid #c8ced8';
     canvas.style.outlineOffset = '-2px';
   });
   d.listen(canvas, 'blur', () => { canvas.style.outline = 'none'; });

@@ -164,21 +164,26 @@ export interface ChartEvents {
 
 export const TIMEFRAMES: Record<string, number> = { '1m': 60, '5m': 300, '15m': 900, '1h': 3600, '4h': 14400, '1D': 86400 };
 
+// The colour rule (DECISIONS 28): candles are quiet, muted colours, and the up
+// colour is the lighter one, so up and down differ in brightness as well as hue.
+// Amber is the one loud colour and only data-quality marks use it: the gap
+// hatch and the dashed outline of a candle that changed after it closed.
+// X-ray has one colour of its own. Everything else is grey.
 export const DEFAULT_THEME: Theme = {
   background: '#0b0e14',
   grid: '#151b26',
   axis: '#1f2633',
-  text: '#8b949e',
-  up: '#26a69a',
-  down: '#ef5350',
-  line: '#58a6ff',
-  crosshair: '#6e7681',
-  gap: '#d2992226',
-  gapHatch: '#d2992280',
-  revision: '#e3b341',
-  stale: '#6e7681',
-  xray: '#58a6ff',
-  xrayFill: '#58a6ff14',
+  text: '#8a93a3',
+  up: '#86b8ae',
+  down: '#b85c69',
+  line: '#9fb0c8',
+  crosshair: '#6b7483',
+  gap: '#ffb0201f',
+  gapHatch: '#ffb02099',
+  revision: '#ffb020',
+  stale: '#6b7483',
+  xray: '#93a0ff',
+  xrayFill: '#93a0ff14',
   font: '-apple-system, BlinkMacSystemFont, "Segoe UI", Inter, sans-serif',
   fontSize: 11,
 };

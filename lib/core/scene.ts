@@ -197,7 +197,7 @@ export function buildScene(input: SceneInput, out: Scene): Scene {
       // Stale: the price is the last one heard, not the current one, so the line goes grey and dashed.
       const color = input.stale ? theme.stale : main.close[i] >= main.open[i] ? series[0].options.upColor ?? theme.up : series[0].options.downColor ?? theme.down;
       out.line(0, y, plotW, y, color, input.stale ? 6 : 1);
-      label(out, plotW, y, width - plotW, main.close[i].toFixed(d), color, '#ffffff', size);
+      label(out, plotW, y, width - plotW, main.close[i].toFixed(d), color, ink(color, theme.background), size);
     }
   }
 
@@ -543,6 +543,14 @@ function ghosts(out: Scene, k: Columns, i0: number, i1: number, marks: Map<numbe
     const yDot = Math.min(yHigh, Math.round(yOfPrice(r, plotH, k.high[i]))) - 8;
     out.rect(x - 1, yDot - 1, 3, 3, color);
   }
+}
+
+// Text colour for a filled label: white, or `dark` when the fill is a light colour.
+function ink(fill: string, dark: string): string {
+  const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})/i.exec(fill);
+  if (!m) return '#ffffff';
+  const [r, g, b] = [m[1], m[2], m[3]].map((h) => parseInt(h, 16));
+  return 0.299 * r + 0.587 * g + 0.114 * b > 150 ? dark : '#ffffff';
 }
 
 function label(out: Scene, x: number, y: number, w: number, text: string, fill: string, color: string, size: number): void {

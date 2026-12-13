@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>td-live-charts: a charting library built from scratch, on the Twelve Data feed</title>
+  <title>Molniya (td-live-charts): live market data, shown as it arrives</title>
   <link rel="service-desc" type="application/json" href="/openapi.json">
   <link rel="describedby" type="text/plain" href="/llms.txt">
   <!-- The first chart's history starts loading with the page, not after the script. demo/main.ts reads this href. -->
@@ -12,6 +12,7 @@
 </head>
 <body>
   <header>
+    <div id="brand"><b>Molniya</b><span>live market data, shown as it arrives: gaps and late fixes included</span></div>
     <select id="symbol" aria-label="Symbol"></select>
     <nav id="tf" aria-label="Timeframe"></nav>
     <span id="feed" class="pill down">connecting</span>
@@ -27,7 +28,7 @@
   </p>
   <main id="chart"></main>
   <footer>
-    <div id="line"><span id="summary">Connecting...</span> <button id="more" aria-expanded="false" aria-controls="hud">Details</button></div>
+    <div id="line"><span id="summary">Connecting...</span> <button id="more" aria-expanded="false" aria-controls="hud">Details</button> <a id="credit" href="https://twelvedata.com" target="_blank" rel="noopener">Market data: Twelve Data</a></div>
     <div id="hud" hidden></div>
   </footer>
   <script type="module" src="/demo.js"></script>

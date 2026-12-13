@@ -1,10 +1,14 @@
-# td-live-charts
+# Molniya (td-live-charts)
+
+Молния is Russian for lightning, and the name of the express telegram that was delivered the moment it arrived. Every update here is shown as it arrives too, including the late and the missing ones.
+
+The package, the file names and the `TDCharts` global keep their names: renaming the API on the last day is a risk with no gain.
 
 For a data provider, the worst bug report is "your chart is wrong". This chart shows what it
 received and what it didn't, and any candle opens to the minutes it was built from.
 
 A candlestick charting library written from scratch for the Twelve Data hackathon:
-no Chart.js, no Lightweight Charts, no uPlot, no framework. 14.2 kB gzipped, zero
+no Chart.js, no Lightweight Charts, no uPlot, no framework. 14.3 kB gzipped, zero
 runtime dependencies (`npm run size`): the library imports nothing. The four packages under
 `dependencies` in `package.json` (`ws`, `tsx`, `esbuild`, `typescript`) are the demo server's and the
 deploy's, which builds and runs from source; none is in the bundle. One TypeScript service reads the Twelve Data WebSocket and
@@ -14,7 +18,7 @@ feeds the demo.
 - **Test harness:** https://tdcharts.mziyo.com/examples/harness.html?run=1 (runs 10 checks through the public API and prints expected, got and PASS or FAIL for each; then one button per failure to try by hand)
 - **Embedded views:** https://tdcharts.mziyo.com/examples/embed.html (in page content, and in a resizable iframe the way a WebView hosts a page)
 - **Your own Twelve Data key:** https://tdcharts.mziyo.com/examples/twelvedata.html (the library wired straight to Twelve Data's REST and WebSocket from the browser; our server is not involved)
-- **Why each choice:** [DECISIONS.md](DECISIONS.md) (27 entries, each with what was rejected, and a [list of what didn't work](DECISIONS.md#what-didnt-work) at the top). Research: [RESEARCH.md](RESEARCH.md). Brief: [BRIEF.md](BRIEF.md).
+- **Why each choice:** [DECISIONS.md](DECISIONS.md) (28 entries, each with what was rejected, and a [list of what didn't work](DECISIONS.md#what-didnt-work) at the top). Research: [RESEARCH.md](RESEARCH.md). Brief: [BRIEF.md](BRIEF.md).
 
 <p>
   <img src="docs/img/gap-and-ghost.png" alt="Test harness: a revised candle keeps a dashed outline of what it first showed, and five minutes without data stay on the axis, hatched" width="41%">
@@ -231,9 +235,9 @@ and press **Send a late tick**, **Skip 5 minutes**, **Pause the feed**, **Open a
 Size, measured by `npm run size` (minified, gzip level 9):
 
 ```
-lib/core (no DOM: data, scales, scene)    10.7 kB gzipped  (29.3 kB minified)
-whole library (core + canvas + feed)      14.0 kB gzipped  (37.1 kB minified)
-dist/tdcharts.js (IIFE, one <script>)     14.2 kB gzipped  (37.6 kB minified)
+lib/core (no DOM: data, scales, scene)    10.8 kB gzipped  (29.5 kB minified)
+whole library (core + canvas + feed)      14.1 kB gzipped  (37.3 kB minified)
+dist/tdcharts.js (IIFE, one <script>)     14.3 kB gzipped  (37.8 kB minified)
 runtime dependencies: 0
 ```
 

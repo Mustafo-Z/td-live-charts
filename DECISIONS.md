@@ -207,3 +207,17 @@ Things that were built or assumed, turned out wrong, and were changed. Each link
 - **Credits:** during an outage `connectFeed` asks for history on every reconnect attempt, which is free against our server and costs a credit each against Twelve Data. The example's `history` waits for the socket to be open and shares one request between attempts. A 401 stops the page instead of retrying.
 - **Rejected:** `?ws=` and `?rest=` address parameters for testing against a stand-in. A link carrying them would send a pasted key to someone else's host.
 - **Not done:** it was never run against Twelve Data's WebSocket (no key on the build machine; the public `demo` key works for REST only). 1m only.
+
+## 28. A name, and colour that means something
+- **Chose the name Molniya** (молния: lightning, and the Soviet express telegram delivered the moment it arrived). It is on the page, in the title and in the README. The repository, the package, the files and the `TDCharts` global keep their names.
+- **Why:** the candle colours were Lightweight Charts' defaults (`#26a69a`, `#ef5350`) and the rest was GitHub's dark palette. The brief banned that library; looking like it worked against us.
+- **The rule:**
+  - **Candles are quiet.** Up `#86b8ae`, down `#b85c69`: muted, and ours. Up is the lighter one (relative luminance 0.42 against 0.19, a ratio of 2.0; the old pair was 1.16), so up and down differ in brightness as well as hue.
+  - **Amber (`#ffb020`) is the one loud colour, and only data-quality marks use it:** the gap hatch, the dashed outline of a candle that changed after it closed, their readouts, and the pill when it says STALE, reconnecting or down. On the page, the "Show missing data" button has an amber edge when there is a gap to show.
+  - **X-ray has one colour of its own** (`#93a0ff`): its frame, its H and L marks, its readout, and the edge of the "Look inside a candle" button.
+  - **Everything else is grey:** text, grid, axes, links, the selected timeframe, the REPLAY and SIM pills. The stale price line stays grey, as the legend says: the amber is on the pill.
+- **Checked:** at 1m on a 375 x 812 phone, and in Chrome's simulation of deuteranopia, protanopia and no colour vision at all. Up and down stay apart in each, by brightness.
+- **Changed with it:** the last-price label takes dark text on a light fill (the up colour is light now; white on it was hard to read). The harness's PASS and FAIL use the up colour and a red of their own (`#e0707c`): they are verdicts, not data-quality marks, so not amber.
+- **Rejected:** hollow up candles for colourblind viewers. It works, but it changes what a candle looks like on the last day; brightness does the job.
+- **Rejected:** amber for REPLAY. A replay is not a fault in the data, and amber would stop meaning "look here, the data has a problem".
+- **Cost:** the name and its line take a row of the header: the chart is about 20 px shorter on desktop and on a phone. Themes are still overridable through `theme` in the options.

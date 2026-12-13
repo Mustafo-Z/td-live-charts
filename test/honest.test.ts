@@ -150,7 +150,7 @@ test('revision: the scene draws a ghost of the old candle and the readout says w
   chart.update('p', { time: T + 60 + 30, price: 103 });
   const scene = chart.buildScene(800, 400);
   assert.equal(scene.count - before, 7, '6 dashed outline lines and a dot');
-  const dashed = scene.commands.slice(0, scene.count).filter((k) => k.kind === 'line' && k.dash === 2 && k.color === '#e3b341');
+  const dashed = scene.commands.slice(0, scene.count).filter((k) => k.kind === 'line' && k.dash === 2 && k.color === '#ffb020');
   assert.equal(dashed.length, 6);
 
   const mark = { first: chart.getState().integrity.lastRevision!, last: chart.getState().integrity.lastRevision!, n: 1 };
@@ -267,7 +267,7 @@ test('stale: heartbeats carry how long the upstream has been silent', () => {
   chart.setSeries('p');
   const seen: boolean[] = [];
   chart.on('stale', (e) => { if (seen.at(-1) !== e.stale) seen.push(e.stale); });
-  const line = () => { const s = chart.buildScene(800, 400); return s.commands.slice(0, s.count).some((k) => k.kind === 'line' && k.color === '#6e7681' && k.dash > 0); };
+  const line = () => { const s = chart.buildScene(800, 400); return s.commands.slice(0, s.count).some((k) => k.kind === 'line' && k.color === '#6b7483' && k.dash > 0); };
   chart.setHistory('p', [0, 1, 2].map((i) => ({ time: T + i * 60, open: 100, high: 101, low: 99, close: 100 })));
 
   // The server is alive and the upstream ticked 7 s ago: not stale, however long that goes on.

@@ -89,7 +89,7 @@ class ChartPainter extends CustomPainter {
 ```
 
 Differences to handle:
-- **Colors.** The theme holds CSS strings (`#26a69a`, `rgba(...)`). Parse them once when the theme is set, into `Color`, and store the `Color` in the command.
+- **Colors.** The theme holds CSS strings (`#86b8ae`, `#ffb02099`, `rgba(...)`). Parse them once when the theme is set, into `Color`, and store the `Color` in the command.
 - **Pixel snapping.** `paint.ts` rounds to device pixels so 1 px lines stay sharp. In Flutter, round with `MediaQuery.devicePixelRatioOf(context)` the same way, or draw 1 px lines as rects.
 - **Text.** Cache `TextPainter`s by string and size; axis labels repeat every frame.
 

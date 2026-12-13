@@ -1,25 +1,25 @@
 <!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>td-live-charts: test harness</title>
+<title>Molniya (td-live-charts): test harness</title>
 <!-- A scripted feed and one button per failure a real feed produces. Every
      counter on this page is read from the chart's public API (getState and the
      `update` event) or from the wrapped browser functions below. -->
 <style>
   * { box-sizing: border-box; }
-  body { margin: 0; background: #0b0e14; color: #c9d1d9; font: 13px/1.4 system-ui, sans-serif; }
+  body { margin: 0; background: #0b0e14; color: #c8ced8; font: 13px/1.4 system-ui, sans-serif; }
   header { padding: 8px 12px; display: flex; gap: 8px 12px; flex-wrap: wrap; align-items: center; border-bottom: 1px solid #1f2633; }
   h1 { font-size: 14px; margin: 0; font-weight: 600; }
-  h2 { font-size: 12px; margin: 0; font-weight: 600; color: #8b949e; text-transform: uppercase; letter-spacing: .04em; flex-basis: 100%; }
-  button, select { background: #131a24; color: #c9d1d9; border: 1px solid #263042; border-radius: 6px; padding: 5px 9px; font: inherit; cursor: pointer; }
-  button:hover { border-color: #2469f0; }
+  h2 { font-size: 12px; margin: 0; font-weight: 600; color: #8a93a3; text-transform: uppercase; letter-spacing: .04em; flex-basis: 100%; }
+  button, select { background: #131a24; color: #c8ced8; border: 1px solid #263042; border-radius: 6px; padding: 5px 9px; font: inherit; cursor: pointer; }
+  button:hover { border-color: #8a93a3; }
   button:disabled { opacity: .5; cursor: default; }
-  #run { background: #2469f0; border-color: #2469f0; color: #fff; font-weight: 600; }
+  #run { background: #c8ced8; border-color: #c8ced8; color: #0b0e14; font-weight: 600; }
   #summary { font-weight: 600; }
-  #summary.ok { color: #3fb950; } #summary.bad { color: #f85149; }
-  #pill { margin-left: auto; padding: 3px 10px; border-radius: 999px; font-weight: 600; font-size: 12px; background: #12301c; color: #3fb950; }
-  #pill.stale { background: #3a2a07; color: #e3b341; }
-  #pill.off { background: #1f2633; color: #8b949e; }
+  #summary.ok { color: #86b8ae; } #summary.bad { color: #e0707c; }
+  #pill { margin-left: auto; padding: 3px 10px; border-radius: 999px; font-weight: 600; font-size: 12px; background: #16302c; color: #86b8ae; }
+  #pill.stale { background: #3a2a07; color: #ffb020; }
+  #pill.off { background: #1f2633; color: #8a93a3; }
   main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); height: clamp(360px, calc(100dvh - 215px), 900px); border-bottom: 1px solid #1f2633; }
   main.solo { grid-template-columns: minmax(0, 1fr); }
   main.solo #checks { display: none; }
@@ -27,16 +27,16 @@
   #checks { overflow: auto; border-left: 1px solid #1f2633; padding: 0 10px 8px; }
   .check { padding: 8px 0; border-bottom: 1px solid #1f2633; display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 2px 8px; }
   .check .verdict { font-weight: 700; grid-row: span 4; }
-  .check.pass .verdict { color: #3fb950; } .check.fail .verdict { color: #f85149; } .check.wait .verdict { color: #8b949e; }
-  .check .what { color: #e6edf3; }
+  .check.pass .verdict { color: #86b8ae; } .check.fail .verdict { color: #e0707c; } .check.wait .verdict { color: #8a93a3; }
+  .check .what { color: #e8ebf0; }
   .check pre { margin: 2px 0; padding: 4px 6px; background: #10151d; border-radius: 4px; font: 11px/1.45 ui-monospace, Menlo, Consolas, monospace; color: #9fb4d0; white-space: pre-wrap; overflow-wrap: anywhere; }
-  .check .line { color: #8b949e; overflow-wrap: anywhere; } .check .line b { color: #c9d1d9; font-weight: 500; }
-  .check.fail .got b { color: #f85149; }
+  .check .line { color: #8a93a3; overflow-wrap: anywhere; } .check .line b { color: #c8ced8; font-weight: 500; }
+  .check.fail .got b { color: #e0707c; }
   #hand { padding: 8px 12px; display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
-  #log { padding: 0 12px 6px; min-height: 2.8em; color: #e6edf3; }
+  #log { padding: 0 12px 6px; min-height: 2.8em; color: #e8ebf0; }
   footer { padding: 6px 12px 10px; display: flex; flex-wrap: wrap; gap: 2px 16px; font-variant-numeric: tabular-nums; border-top: 1px solid #1f2633; }
-  footer span { color: #8b949e; } footer b { color: #c9d1d9; font-weight: 500; }
-  footer .bad b { color: #f85149; } footer .ok b { color: #3fb950; }
+  footer span { color: #8a93a3; } footer b { color: #c8ced8; font-weight: 500; }
+  footer .bad b { color: #e0707c; } footer .ok b { color: #86b8ae; }
   @media (max-width: 760px) {
     header, #hand { padding: 6px 8px; gap: 4px 6px; }
     main, main.solo { display: block; height: auto; }
@@ -48,7 +48,7 @@
   }
 </style>
 <header>
-  <h1>td-live-charts test harness</h1>
+  <h1>Molniya test harness</h1>
   <button id="run" title="Runs every check below against the library's public API and shows what was expected and what came back">Run all checks</button>
   <span id="summary">10 checks, public API only. Nothing has run yet.</span>
   <span id="pill" title="Scripted feed: SCRIPTED while updates arrive, STALE when they stop">SCRIPTED</span>
@@ -317,7 +317,7 @@
   // page, sent the same calls so the check can be watched. Only exported
   // functions are used: TDCharts.createChart, createHeadlessChart and their methods.
   const T0 = 1797120000, MIN = 60;                    // 13 Dec 2026 00:00 UTC
-  const THEME = { gap: '#d2992226', gapHatch: '#d2992280', revision: '#e3b341' };
+  const THEME = { gap: '#ffb0201f', gapHatch: '#ffb02099', revision: '#ffb020' };
   // n one-minute candles between 98.8 and 99.6, the same every time.
   const fixed = (n, from = T0) => Array.from({ length: n }, (_, i) => {
     const open = 99 + ((i * 7) % 5) / 10, close = 99 + ((i * 3 + 2) % 5) / 10;

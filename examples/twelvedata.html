@@ -1,27 +1,27 @@
 <!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>td-live-charts: your own Twelve Data key</title>
+<title>Molniya (td-live-charts): your own Twelve Data key</title>
 <!-- The library wired straight to Twelve Data from the browser: REST time_series
      for history, the price WebSocket for live ticks. Nothing goes through our
      server; open the Network tab and see. -->
 <style>
   html, body { height: 100%; margin: 0; }
-  body { display: flex; flex-direction: column; background: #0b0e14; color: #c9d1d9; font: 13px/1.45 system-ui, sans-serif; }
+  body { display: flex; flex-direction: column; background: #0b0e14; color: #c8ced8; font: 13px/1.45 system-ui, sans-serif; }
   header { padding: 10px 12px 8px; border-bottom: 1px solid #1c2330; }
-  h1 { font-size: 15px; margin: 0 0 6px; color: #e6edf3; }
+  h1 { font-size: 15px; margin: 0 0 6px; color: #e8ebf0; }
   form { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-  input, select, button { font: inherit; color: #e6edf3; background: #151b26; border: 1px solid #263042; border-radius: 4px; padding: 6px 8px; min-height: 32px; box-sizing: border-box; }
+  input, select, button { font: inherit; color: #e8ebf0; background: #151b26; border: 1px solid #263042; border-radius: 4px; padding: 6px 8px; min-height: 32px; box-sizing: border-box; }
   input { flex: 1 1 220px; min-width: 0; font-family: ui-monospace, monospace; }
   button { cursor: pointer; }
   button:hover { background: #1c2533; }
-  :focus-visible { outline: 2px solid #58a6ff; outline-offset: 1px; }
-  #warn { margin: 6px 0 0; color: #d29922; }
-  #status { margin: 4px 0 0; color: #8b949e; min-height: 1.45em; }
-  #status.error { color: #f85149; }
-  #status.ok { color: #3fb950; }
+  :focus-visible { outline: 2px solid #c8ced8; outline-offset: 1px; }
+  #warn { margin: 6px 0 0; color: #ffb020; }
+  #status { margin: 4px 0 0; color: #8a93a3; min-height: 1.45em; }
+  #status.error { color: #e0707c; }
+  #status.ok { color: #86b8ae; }
   #chart { flex: 1; min-height: 240px; }
-  a { color: #58a6ff; }
+  a { color: #c8ced8; }
 </style>
 <header>
   <h1>Your own Twelve Data key</h1>
