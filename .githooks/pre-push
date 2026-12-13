@@ -1,0 +1,4 @@
+#!/bin/sh
+# Blocks a push when tests fail. Enable once per clone: git config core.hooksPath .githooks
+set -e
+npm test
