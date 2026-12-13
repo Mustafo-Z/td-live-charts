@@ -22,6 +22,8 @@ interface ChartData {
   // Applies one live tick or one base-interval candle; returns what happened to it.
   update(id: string, update: Update): UpdateResult;
   setTimeframe(timeframe: string): void;
+  // Moves the view so `time` (UNIX seconds) is in the middle, e.g. to show a gap from getState().
+  scrollTo(time: number): void;
   // Candle X-ray: opens the candle that contains `time` (UNIX seconds) to show
   // its 1-minute candles, loaded with the `loadDetail` option; null closes it.
   // False if there is nothing to open: the 1m timeframe, no candle there, or a
@@ -104,5 +106,6 @@ function dataMethods(core: ChartCore): Omit<ChartData, 'destroy'> {
     off: (event, fn) => core.off(event, fn),
     getState: () => core.getState(),
     getCandles: (id) => core.getCandles(id),
+    scrollTo: (time) => core.scrollTo(time),
   };
 }

@@ -60,13 +60,16 @@ test('high and low: which came first; ties go to the first occurrence', () => {
   ]);
   const st = xrayStats(k, from, 60);
   assert.deepEqual([st.high, st.highTime, st.low, st.lowTime, st.first], [103, from + 47 * 60, 98, from + 12 * 60, 'low']);
-  assert.equal(xrayText({ status: 'ready' }, st, 2), 'High 103.00 at 14:47, low 98.00 at 14:12: the low came first. 4/60 min.');
+  assert.equal(xrayText({ status: 'ready', time: from, slots: 60 }, st, 2), '14:00 to 15:00: the low (98.00) came at 14:12, the high (103.00) at 14:47, so the low came first. 4 of 60 minutes.');
 
   const st2 = xrayStats(columns([minute(from, 103, 99.5), minute(from + 60, 100.5, 98)]), from, 60);
   assert.equal(st2.first, 'high');
   const st3 = xrayStats(columns([minute(from + 60, 103, 98), minute(from + 120, 103, 98)]), from, 60);
   assert.equal(st3.first, 'same');
   assert.equal(st3.highTime, from + 60);
+  assert.equal(xrayText({ status: 'ready', time: from, slots: 60 }, st2, 2), '14:00 to 15:00: the high (103.00) came at 14:00, the low (98.00) at 14:01, so the high came first. 2 of 60 minutes.');
+  assert.equal(xrayText({ status: 'ready', time: from, slots: 60 }, st3, 2), '14:00 to 15:00: the high (103.00) and the low (98.00) both came at 14:01. 2 of 60 minutes.');
+  assert.ok(xrayText({ status: 'ready', time: 1797120000, slots: 1440 }, st2, 2).startsWith('13 Dec: the high'), 'a daily candle is named by its day');
   assert.equal(xrayStats(columns([]), from, 60).first, null);
 });
 
@@ -87,7 +90,7 @@ test('missing minutes are counted and hatched', async () => {
   const scene = chart.buildScene(800, 400);
   const paths = scene.commands.slice(0, scene.count).filter((c) => c.kind === 'path').length;
   assert.equal(paths - pathsBefore, 2, 'one hatch per run of missing minutes');
-  assert.ok(texts(scene).some((t) => t.endsWith('57/60 min.')));
+  assert.ok(texts(scene).some((t) => t.endsWith('57 of 60 minutes.')));
 });
 
 test('the opened slot takes 40% of the plot; the plot edges and the cursor candle stay put', async () => {
@@ -341,7 +344,8 @@ test('while a candle is open the price scale fits it (10% margin); closing resto
 
 test('the readout does not say "Loading..." once every expected minute is there', () => {
   const st = { high: 2, highTime: T, low: 1, lowTime: T + 60, first: 'high' as const, minutes: 60, expected: 60 };
-  assert.ok(!xrayText({ status: 'loading' }, st, 2).includes('Loading'), '60/60 while the answer is on its way');
-  assert.ok(xrayText({ status: 'loading' }, { ...st, minutes: 12 }, 2).endsWith('12/60 min. Loading...'));
-  assert.ok(!xrayText({ status: 'ready' }, { ...st, minutes: 12 }, 2).includes('Loading'));
+  const at = { time: T, slots: 60 };
+  assert.ok(!xrayText({ status: 'loading', ...at }, st, 2).includes('Loading'), '60/60 while the answer is on its way');
+  assert.ok(xrayText({ status: 'loading', ...at }, { ...st, minutes: 12 }, 2).endsWith('12 of 60 minutes. Loading...'));
+  assert.ok(!xrayText({ status: 'ready', ...at }, { ...st, minutes: 12 }, 2).includes('Loading'));
 });

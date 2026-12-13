@@ -15,12 +15,21 @@
     <select id="symbol" aria-label="Symbol"></select>
     <nav id="tf" aria-label="Timeframe"></nav>
     <span id="feed" class="pill down">connecting</span>
-    <span class="hint">Double-click or double-tap a candle (5m and above) to see the minutes inside it</span>
+    <button id="inside" title="Opens the last finished candle in place and shows the 1-minute candles it was built from. Double-click or double-tap any candle on 5m and above does the same.">Look inside a candle</button>
+    <button id="missing" disabled>Show missing data</button>
     <a class="api" href="/examples/harness.html">Test harness</a>
     <a href="/api" target="_blank" rel="noopener">API</a>
   </header>
+  <p id="marks">
+    <span><i class="hatch"></i>Hatched: no data for those minutes.</span>
+    <span><i class="ghost"></i>Dashed outline: the candle changed after it closed.</span>
+    <span><i class="quiet"></i>Grey price line: the feed has gone quiet.</span>
+  </p>
   <main id="chart"></main>
-  <footer id="hud" aria-live="off"></footer>
+  <footer>
+    <div id="line"><span id="summary">Connecting...</span> <button id="more" aria-expanded="false" aria-controls="hud">Details</button></div>
+    <div id="hud" hidden></div>
+  </footer>
   <script type="module" src="/demo.js"></script>
 </body>
 </html>

@@ -203,6 +203,15 @@ export class ChartCore {
     this.#rangeChanged();
   }
 
+  // Puts `time` (UNIX seconds) in the middle of the plot, as far as the loaded candles allow.
+  scrollTo(time: number): void {
+    if (!Number.isFinite(time) || !this.#width) return;
+    this.#notice = null;
+    this.#view.right = time / this.#view.interval + 0.5 + this.#plotWidth() / this.#view.spacing / 2;
+    this.#clamp();
+    this.#rangeChanged();
+  }
+
   scrollToLive(): void {
     this.#notice = null;
     this.#view.right = this.#endSlot() + RIGHT_PAD;

@@ -1,7 +1,7 @@
 # td-live-charts
 
 A candlestick charting library written from scratch for the Twelve Data hackathon:
-no Chart.js, no Lightweight Charts, no uPlot, no framework. 14.1 kB gzipped, zero
+no Chart.js, no Lightweight Charts, no uPlot, no framework. 14.2 kB gzipped, zero
 runtime dependencies (`npm run size`): the library imports nothing. The four packages under
 `dependencies` in `package.json` (`ws`, `tsx`, `esbuild`, `typescript`) are the demo server's and the
 deploy's, which builds and runs from source; none is in the bundle. One TypeScript service reads the Twelve Data WebSocket and
@@ -10,7 +10,7 @@ feeds the demo.
 - **Live demo:** https://tdcharts.mziyo.com (BTC/USD, pill says LIVE, REPLAY or SIM)
 - **Test harness:** https://tdcharts.mziyo.com/examples/harness.html?run=1 (runs 10 checks through the public API and prints expected, got and PASS or FAIL for each; then one button per failure to try by hand)
 - **Embedded views:** https://tdcharts.mziyo.com/examples/embed.html (in page content, and in a resizable iframe the way a WebView hosts a page)
-- **Why each choice:** [DECISIONS.md](DECISIONS.md) (24 entries, each with what was rejected, and a [list of what didn't work](DECISIONS.md#what-didnt-work) at the top). Research: [RESEARCH.md](RESEARCH.md). Brief: [BRIEF.md](BRIEF.md).
+- **Why each choice:** [DECISIONS.md](DECISIONS.md) (25 entries, each with what was rejected, and a [list of what didn't work](DECISIONS.md#what-didnt-work) at the top). Research: [RESEARCH.md](RESEARCH.md). Brief: [BRIEF.md](BRIEF.md).
 
 <p>
   <img src="docs/img/gap-and-ghost.png" alt="Test harness: a revised candle keeps a dashed outline of what it first showed, and five minutes without data stay on the axis, hatched" width="41%">
@@ -64,6 +64,7 @@ A full typed example with the feed adapter and the headless chart is
 | `setSeries(id, options)` | Adds a series (`type: 'candles' \| 'line'`) or changes its options. |
 | `setHistory(id, candles, { timeframe?, merge? })` | Sets history for the shown timeframe; `merge: true` merges instead (reconnect refetch). |
 | `update(id, tickOrCandle)` | One live update; returns `appended`, `updated`, `merged`, `inserted`, `duplicate`, `dropped` or `invalid`. |
+| `scrollTo(time)` | Moves the view so that time is in the middle, e.g. to show a gap from `getState()`. |
 | `setTimeframe(tf)` | `1m`, `5m`, `15m`, `1h`, `4h`, `1D`. Fires `timeframe`; load that timeframe's history then. Live updates keep aggregating into whatever is shown. |
 | `setXray(time \| null)` | Opens the candle containing `time` to show its 1-minute candles; `null` closes. Returns false if there is nothing to open: the 1m timeframe, no candle there, or a candle older than the 1-minute detail kept (the readout then says "1-minute detail is kept for 2 days"). |
 | `heartbeat(silentMs)` | The source is alive and its upstream last had data `silentMs` ago. Feeds the stale check; `connectFeed` calls it from your server's heartbeat. |
@@ -120,12 +121,17 @@ click (or double tap) the candle: its slot widens in place and shows the sixty
 1-minute candles inside it. While it is open the price scale fits that candle
 (its high and low plus 10%), so the minutes are tall enough to read; it is still
 one scale, so they line up with the candle's own high and low. The readout answers the
-question: "High 48145.33 at 03:32, low 47949.30 at 03:55: the high came first.
-60/60 min." Missing minutes are hatched (that is A). A candle older than the
+question in one sentence: "03:00 to 04:00: the high (48145.33) came at 03:32, the low
+(47949.30) at 03:55, so the high came first. 60 of 60 minutes." Missing minutes are hatched (that is A). A candle older than the
 1-minute detail kept is not opened: hatch means missing data, and that is not
 missing data, so the readout says "1-minute detail is kept for 2 days" and
 nothing widens. On the live candle, new minutes appear as they arrive. The view does not move, so closing restores the
 exact picture. Decision [12](DECISIONS.md#12-original-feature-b-candle-x-ray).
+
+On the [live page](https://tdcharts.mziyo.com) the two buttons next to the pill go straight to them:
+**Look inside a candle** opens the last finished 1h candle, and **Show missing data** moves the view to the
+newest gap (it reads "No missing data" when the feed has sent every candle). The line under the header
+says what hatching, a dashed outline and a grey price line mean.
 
 To see them in one minute: open the [harness](https://tdcharts.mziyo.com/examples/harness.html)
 and press **Send a late tick**, **Skip 5 minutes**, **Pause the feed**, **Open a candle (X-ray)**.
@@ -161,9 +167,9 @@ and press **Send a late tick**, **Skip 5 minutes**, **Pause the feed**, **Open a
 Size, measured by `npm run size` (minified, gzip level 9):
 
 ```
-lib/core (no DOM: data, scales, scene)    10.6 kB gzipped  (28.9 kB minified)
-whole library (core + canvas + feed)      13.9 kB gzipped  (36.7 kB minified)
-dist/tdcharts.js (IIFE, one <script>)     14.1 kB gzipped  (37.2 kB minified)
+lib/core (no DOM: data, scales, scene)    10.7 kB gzipped  (29.3 kB minified)
+whole library (core + canvas + feed)      14.0 kB gzipped  (37.1 kB minified)
+dist/tdcharts.js (IIFE, one <script>)     14.2 kB gzipped  (37.6 kB minified)
 runtime dependencies: 0
 ```
 

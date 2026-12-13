@@ -1,6 +1,6 @@
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; background: #0b0e14; color: #c9d1d9; font: 13px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, sans-serif; }
-body { display: grid; grid-template-rows: auto 1fr auto; height: 100dvh; }
+body { display: grid; grid-template-rows: auto auto 1fr auto; height: 100dvh; }
 header { display: flex; gap: 10px; align-items: center; padding: 8px 12px; border-bottom: 1px solid #1f2633; flex-wrap: wrap; }
 select, button { background: #131a24; color: #c9d1d9; border: 1px solid #263042; border-radius: 6px; padding: 5px 9px; font: inherit; cursor: pointer; }
 #tf { display: flex; gap: 2px; }
@@ -12,8 +12,21 @@ select, button { background: #131a24; color: #c9d1d9; border: 1px solid #263042;
 header a { color: #58a6ff; text-decoration: none; }
 .api { margin-left: auto; }
 .hint { color: #8b949e; font-size: 12px; }
+button:disabled { opacity: .55; cursor: default; }
+#inside, #missing { border-color: #2f4a7a; }
+/* What the chart's own marks mean, drawn the way the chart draws them. */
+#marks { margin: 0; padding: 4px 12px; display: flex; flex-wrap: wrap; gap: 2px 18px; font-size: 12px; color: #8b949e; border-bottom: 1px solid #1f2633; }
+#marks i { display: inline-block; width: 16px; height: 10px; margin-right: 6px; vertical-align: -1px; }
+#marks .hatch { background: repeating-linear-gradient(135deg, #d2992226 0 3px, #d29922aa 3px 4px); }
+#marks .ghost { border: 1px dashed #e3b341; }
+#marks .quiet { height: 0; border-top: 1px dashed #8b949e; vertical-align: 3px; }
+footer { border-top: 1px solid #1f2633; font-size: 12px; font-variant-numeric: tabular-nums; }
+#line { padding: 6px 12px; color: #c9d1d9; display: flex; gap: 10px; align-items: center; }
+#summary { flex: 1; min-width: 0; }
+#more { padding: 2px 8px; font-size: 12px; }
 #chart { min-height: 0; min-width: 0; overflow: hidden; }
-#hud { display: flex; gap: 14px; flex-wrap: wrap; padding: 6px 12px; border-top: 1px solid #1f2633; font-size: 12px; color: #8b949e; font-variant-numeric: tabular-nums; }
+#hud { display: flex; gap: 14px; flex-wrap: wrap; padding: 0 12px 6px; color: #8b949e; }
+#hud[hidden] { display: none; }
 #hud b { color: #c9d1d9; font-weight: 500; }
 .pill.stale { background: #2a2f38; color: #c9d1d9; text-transform: none; }
 /* Phone: the chart gets the height. Pill and links share a row, the hint goes last, the stats tighten. */
@@ -21,5 +34,8 @@ header a { color: #58a6ff; text-decoration: none; }
   header { gap: 6px 8px; padding: 6px 10px; }
   select, button { padding: 6px 8px; }
   .hint { order: 5; flex-basis: 100%; font-size: 11px; }
-  #hud { gap: 1px 10px; padding: 4px 10px; font-size: 11px; }
+  #hud { gap: 1px 10px; padding: 0 10px 4px; font-size: 11px; }
+  #marks { padding: 3px 10px; font-size: 11px; gap: 0 12px; line-height: 1.25; }
+  #line { padding: 4px 10px; font-size: 11px; }
+  .api { margin-left: 0; }
 }

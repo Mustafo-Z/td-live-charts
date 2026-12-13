@@ -175,3 +175,24 @@ test('a live tick that adds a digit to the price labels does not move the plot',
   c2.setHistory('p', [{ time: T, open: 9, high: 9.5, low: 8.5, close: 9 }]);
   assert.equal(800 - narrow, 700 - c2.buildScene().plotWidth, 'new history at a new size: the axis is as narrow as its labels again');
 });
+
+test('scrollTo puts a time in the middle of the plot, and stops at the loaded candles', () => {
+  const chart = createHeadlessChart({ timeframe: '1m' });
+  chart.resize(800, 400);
+  chart.setSeries('price', { type: 'candles' });
+  const T0 = 1797120000;
+  chart.setHistory('price', Array.from({ length: 600 }, (_, i) => ({ time: T0 + i * 60, open: 10, high: 11, low: 9, close: 10 })));
+  chart.buildScene();
+  const spacing = chart.getState().barSpacing;
+  chart.scrollTo(T0 + 300 * 60);
+  const r = chart.getState().visibleRange!;
+  assert.equal((r.from + r.to) / 2, T0 + 300 * 60 + 30, 'the middle of the plot is the middle of that candle');
+  assert.equal(chart.getState().barSpacing, spacing, 'zoom is kept');
+  assert.equal(chart.getState().following, false);
+  chart.scrollTo(T0 + 5000 * 60);
+  assert.equal(chart.getState().following, true, 'past the newest candle it stops at the live edge');
+  chart.scrollTo(NaN);
+  assert.equal(chart.getState().following, true, 'not a time: ignored');
+  chart.destroy();
+  chart.scrollTo(T0);
+});

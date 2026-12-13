@@ -21,6 +21,10 @@ let staleSeconds = 0; // from the chart's 'stale' event; 0 = the upstream has ha
 let firstCandleMs: number | null = null;
 let switchMs: number | null = null;
 let switching: { tf: string; t0: number; ready: boolean } | null = null;
+let lastPriceAt = 0; // performance.now() of the last update the chart applied
+let openAfterSwitch = false; // "Look inside a candle" pressed on 1m: open once the 1h history is in
+let newestGap: { key: string; from: number; to: number } | null = null; // the newest run of missing candles, for "Show missing data"
+let notice: { text: string; until: number } | null = null; // a sentence that answers a button, shown for a few seconds
 
 // The candles request the HTML preloads, so it is already on its way (or done) when this script runs.
 const preload = document.querySelector<HTMLLinkElement>('link[rel="preload"][as="fetch"]');
@@ -49,6 +53,10 @@ function open(symbol: string): void {
     if (switching?.ready && f.timeframe === switching.tf) { switchMs = Math.round(performance.now() - switching.t0); switching = null; showStats(); }
   });
   chart.on('timeframe', (e) => { timeframe = e.timeframe; showTimeframe(); });
+  chart.on('update', (e) => { if (e.result !== 'duplicate' && e.result !== 'invalid' && e.result !== 'dropped') lastPriceAt = performance.now(); });
+  chart.on('xray', (x) => { $('inside').textContent = x ? 'Close the candle' : 'Look inside a candle'; });
+  $('inside').textContent = 'Look inside a candle';
+  lastPriceAt = 0; newestGap = null; openAfterSwitch = false;
   staleSeconds = 0;
   chart.on('stale', (e) => { staleSeconds = e.stale ? Math.max(1, e.seconds) : 0; showFeed(); });
   feed = connectFeed(chart, {
@@ -65,7 +73,10 @@ function open(symbol: string): void {
       body ??= await (await fetch(url)).json();
       return (body.candles ?? []) as Candle[];
     },
-    onHistory: (tf) => { if (switching?.tf === tf) switching.ready = true; },
+    onHistory: (tf) => {
+      if (switching?.tf === tf) switching.ready = true;
+      if (openAfterSwitch && tf === timeframe) { openAfterSwitch = false; lookInside(); }
+    },
     // The server's status message is its heartbeat: silent_ms is how long its upstream has had no tick.
     heartbeat: (m: any) => (m.type === 'status' ? m.silent_ms : undefined),
     onOpen: (send) => send({ type: 'sub', symbol, interval: '1min' }),
@@ -98,8 +109,68 @@ $('tf').innerHTML = Object.keys(TIMEFRAMES).map((tf) => `<button data-tf="${tf}"
 $('tf').addEventListener('click', (e) => {
   const tf = (e.target as HTMLElement).dataset.tf;
   if (!tf || !chart) return;
+  openAfterSwitch = false;
+  switchTo(tf);
+});
+function switchTo(tf: string): void {
   if (tf !== timeframe) switching = { tf, t0: performance.now(), ready: false };
-  chart.setTimeframe(tf);
+  chart?.setTimeframe(tf);
+}
+
+const clock = (t: number) => new Date(t * 1000).toISOString().slice(11, 16);
+const day = (t: number) => new Date(t * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+const plural = (n: number, one: string, many = one + 's') => `${n.toLocaleString('en')} ${n === 1 ? one : many}`;
+function say(text: string): void { notice = { text, until: performance.now() + 8000 }; showStats(); }
+
+// "Look inside a candle": Candle X-ray on the last finished candle. On 1m there
+// is nothing inside a candle, so it goes to 1h first and opens once that history is in.
+function lookInside(): void {
+  if (!chart) return;
+  if (chart.getState().xray) return void chart.setXray(null);
+  if (timeframe === '1m') { openAfterSwitch = true; return switchTo('1h'); }
+  const candles = chart.getCandles('price');
+  const full = candles[candles.length - 2]; // the last one is still forming
+  if (!full) return say('There is no finished candle to open yet.');
+  if (!chart.getState().following) chart.scrollTo(full.time);
+  if (chart.setXray(full.time)) say(`Opened the ${timeframe} candle that started at ${clock(full.time)} UTC: these are the 1-minute candles it was built from. Press the button again, or Escape, to close it.`);
+}
+$('inside').addEventListener('click', lookInside);
+
+// "Show missing data": the newest run of candles the feed never sent, found in
+// the chart's own candles (getCandles is a copy), then scrollTo puts it in the middle.
+function findNewestGap(count: number): void {
+  const key = `${timeframe}:${count}:${chart?.getState().series.price?.candles}`;
+  if (newestGap?.key === key || !chart) return;
+  const step = chart.getState().interval;
+  const candles = count ? chart.getCandles('price') : [];
+  newestGap = { key, from: 0, to: 0 };
+  for (let i = candles.length - 1; i > 0; i--) {
+    if (candles[i].time - candles[i - 1].time > step) { newestGap = { key, from: candles[i - 1].time + step, to: candles[i].time }; break; }
+  }
+  const button = $('missing') as HTMLButtonElement;
+  button.disabled = !newestGap.to;
+  button.textContent = newestGap.to ? 'Show missing data' : 'No missing data';
+  button.title = newestGap.to ? `${gapSentence()} Press to go there.` : 'Every candle in the loaded range is there. A gap would be hatched.';
+}
+function gapSentence(): string {
+  const g = newestGap!;
+  const n = Math.round((g.to - g.from) / chart!.getState().interval);
+  const what = timeframe === '1m' ? plural(n, 'minute') : plural(n, `${timeframe} candle`);
+  const span = timeframe === '1D' ? (n === 1 ? day(g.from) : `${day(g.from)} to ${day(g.to - 1)}`) : `${clock(g.from)} to ${clock(g.to)} UTC on ${day(g.from)}`;
+  return `${server.mode === 'live' ? 'Twelve Data' : 'The feed'} sent nothing for ${span} (${what}).`;
+}
+$('missing').addEventListener('click', () => {
+  if (!chart || !newestGap?.to) return;
+  chart.setXray(null);
+  chart.scrollTo((newestGap.from + newestGap.to) / 2 - chart.getState().interval / 2);
+  say(`${gapSentence()} The hatched band is that time: the chart keeps the empty slots instead of closing them up.`);
+});
+$('more').addEventListener('click', () => {
+  const hud = $('hud');
+  hud.hidden = !hud.hidden;
+  $('more').setAttribute('aria-expanded', String(!hud.hidden));
+  $('more').textContent = hud.hidden ? 'Details' : 'Hide details';
+  showStats();
 });
 // The pointer or the keyboard focus on a timeframe button usually comes 200 ms or
 // more before the click: the history request starts then. Only that one
@@ -120,10 +191,23 @@ function showStats(): void {
   if (!state || !s) return;
   const c = s.counters;
   const cell = (label: string, value: string | number) => `<span>${label} <b>${value}</b></span>`;
+  const gaps = state.integrity.gaps, late = c.merged + c.inserted;
+  findNewestGap(gaps);
+  // One sentence first. Every number in it is from getState(); the feed name is the server's.
+  const up = socketOpen && (server.mode !== 'live' || server.state === 'live');
+  const source = !socketOpen ? (everOpen ? 'Reconnecting to the server' : 'Connecting')
+    : !up ? `Twelve Data connection: ${server.state}`
+    : staleSeconds > 0 ? `Twelve Data has sent nothing for ${staleSeconds} s`
+    : server.mode === 'live' ? 'Live from Twelve Data' : server.mode === 'replay' ? 'Replay of a recorded Twelve Data session' : 'Simulated feed';
+  const ago = lastPriceAt ? `last price ${Math.max(0, Math.round((performance.now() - lastPriceAt) / 1000))} s ago` : 'no price yet';
+  const missing = timeframe === '1m' ? plural(gaps, 'missing minute') : plural(gaps, `missing ${timeframe} candle`);
+  if (notice && performance.now() > notice.until) notice = null;
+  $('summary').textContent = notice?.text ?? [source, ago, missing, `${plural(c.duplicate, 'duplicate')} ignored`, plural(late, 'late fix', 'late fixes')].join(' · ');
+  if ($('hud').hidden) return;
   $('hud').innerHTML = [
     cell('first candle', firstCandleMs === null ? '-' : `${firstCandleMs} ms`), cell('timeframe switch', switchMs === null ? '-' : `${switchMs} ms`),
-    cell('candles', s.candles), cell('appended', c.appended), cell('updated', c.updated), cell('merged late', c.merged + c.inserted),
-    cell('duplicates', c.duplicate), cell('dropped', c.dropped), cell('missing intervals', state.integrity.gaps), cell('revised', state.integrity.revisions),
+    cell('candles', s.candles), cell('new candles', c.appended), cell('updated', c.updated), cell('late fixes', late),
+    cell('duplicates', c.duplicate), cell('dropped', c.dropped), cell('missing candles', gaps), cell('changed after close', state.integrity.revisions),
     cell('server ticks/s', server.tps.toFixed(1)), cell('clients', server.clients),
   ].join('');
 }

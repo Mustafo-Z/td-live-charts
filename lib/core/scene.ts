@@ -454,13 +454,20 @@ function drawXrayBody(out: Scene, xray: SceneXray, parent: Columns, pi: number, 
   return stats;
 }
 
-// "High 101.80 at 14:47, low 100.90 at 14:12: the low came first. 58/60 min."
-export function xrayText(xray: Pick<SceneXray, 'status'>, st: XrayStats, decimals: number): string {
+// "14:00 to 15:00: the low (100.90) came at 14:12, the high (101.80) at 14:47, so the low came first. 58 of 60 minutes."
+// One sentence, in the order things happened. A daily candle is named by its day.
+export function xrayText(xray: Pick<SceneXray, 'status' | 'time' | 'slots'>, st: XrayStats, decimals: number): string {
   if (!st.minutes) return 'Loading 1-minute detail...';
-  const order = st.first === 'same' ? 'both in the same minute' : `the ${st.first} came first`;
+  const span = xray.slots >= 1440 ? formatDay(xray.time) : `${formatClock(xray.time)} to ${formatClock(xray.time + xray.slots * MINUTE)}`;
+  const high = `high (${st.high.toFixed(decimals)})`, low = `low (${st.low.toFixed(decimals)})`;
+  const story = st.first === 'same'
+    ? `the ${high} and the ${low} both came at ${formatClock(st.highTime)}`
+    : st.first === 'high'
+      ? `the ${high} came at ${formatClock(st.highTime)}, the ${low} at ${formatClock(st.lowTime)}, so the high came first`
+      : `the ${low} came at ${formatClock(st.lowTime)}, the ${high} at ${formatClock(st.highTime)}, so the low came first`;
   // Every expected minute is already there (the host held them before the answer came): nothing is still loading.
   const loading = xray.status === 'loading' && st.minutes < st.expected ? ' Loading...' : '';
-  return `High ${st.high.toFixed(decimals)} at ${formatClock(st.highTime)}, low ${st.low.toFixed(decimals)} at ${formatClock(st.lowTime)}: ${order}. ${st.minutes}/${st.expected} min.${loading}`;
+  return `${span}: ${story}. ${st.minutes} of ${st.expected} minutes.${loading}`;
 }
 
 // The run of missing intervals that contains `time`, if it is inside the loaded range.
