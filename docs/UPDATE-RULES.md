@@ -5,6 +5,10 @@ Each call returns one of the results below, the `update` event carries it, and
 `getState().series[id].counters` counts them. Code: `lib/core/store.ts`. Tests:
 `test/core-store.test.ts`, one test per rule.
 
+The same rules as data, for a port to any language:
+[test/vectors/update-rules.json](../test/vectors/update-rules.json), 42 cases, run by
+`test/vectors.test.ts` through the public API.
+
 A tick is `{ time, price }`; a candle is `{ time, open, high, low, close }`. `time`
 is UNIX seconds. An update belongs to the interval `floor(time / interval) * interval`.
 

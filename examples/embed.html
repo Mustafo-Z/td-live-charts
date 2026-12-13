@@ -3,12 +3,16 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>td-live-charts: embedded in a page</title>
 <!-- Two independent charts inside ordinary page content: one fills a fluid
-     card, one has a fixed size. Each can be destroyed without touching the other. -->
+     card, one has a fixed size. Each can be destroyed without touching the other.
+     A third lives in an iframe that can be resized, the way a WebView hosts a page. -->
 <style>
   body { font: 15px/1.6 system-ui, sans-serif; max-width: 760px; margin: 0 auto; padding: 24px 16px; color: #1c2430; }
   .card { border: 1px solid #d8dee6; border-radius: 10px; overflow: hidden; margin: 16px 0; }
   .fluid { height: 320px; }
   button { font: inherit; padding: 4px 10px; }
+  #box { resize: both; overflow: hidden; width: 480px; height: 260px; max-width: 100%; min-width: 160px; min-height: 120px; border: 1px solid #d8dee6; border-radius: 10px; }
+  #box iframe { display: block; width: 100%; height: 100%; border: 0; }
+  #report { font-variant-numeric: tabular-nums; color: #5b6675; min-height: 3.2em; }
 </style>
 <h1>Quarterly note</h1>
 <p>Text above the chart. The chart below fills its card and follows the card when the window is resized. Scroll the page with the wheel outside the chart; inside it, the wheel zooms.</p>
@@ -16,6 +20,12 @@
 <p>A second chart, line type, light theme, fixed at 360 x 180 pixels with <code>resize(360, 180)</code>.
   <button id="kill">destroy()</button> removes it and everything it registered.</p>
 <div class="card" id="b" style="width:360px"></div>
+<h2>In an iframe, the way a WebView would host it</h2>
+<p>The chart below is a separate page, <a href="frame.html">frame.html</a>, loaded in an iframe. The library runs inside the frame; this page only sets the frame's size. Drag the corner of the box, or use the buttons:
+  <button data-size="300x180">300 x 180</button> <button data-size="480x260">480 x 260</button> <button data-size="640x360">640 x 360</button>
+  <button id="unframe">Remove the iframe</button> <button id="reframe">Put it back</button></p>
+<div id="box"><iframe id="frame" src="frame.html" title="Chart in an iframe"></iframe></div>
+<p id="report">Waiting for the frame...</p>
 <p>Text below the charts.</p>
 <script src="../tdcharts.js"></script>
 <script>
@@ -39,4 +49,39 @@
   b.setHistory('price', series(200, 1.08, 3600));
   b.resize(360, 180);
   document.getElementById('kill').onclick = () => b.destroy();
+
+  // ---- the iframe: this page never touches the chart inside it ----
+  const box = document.getElementById('box'), report = document.getElementById('report');
+  let frame = document.getElementById('frame');
+  let last = null, heard = 0, removedAt = 0;
+  addEventListener('message', (e) => { if (e.data && e.data.tdcharts) { last = e.data; heard++; } });
+  const show = () => {
+    if (!frame) return;
+    if (!last) return void (report.textContent = 'Waiting for the frame...');
+    const same = last.canvas[0] === frame.clientWidth && last.canvas[1] === frame.clientHeight;
+    report.textContent = `iframe ${frame.clientWidth} x ${frame.clientHeight}, chart inside it ${last.canvas[0]} x ${last.canvas[1]}: ${same ? 'the chart fills the frame' : 'resizing...'}. Frames drawn inside: ${last.frames}.`;
+  };
+  setInterval(show, 200);
+  for (const button of document.querySelectorAll('[data-size]')) button.onclick = () => {
+    const [w, h] = button.dataset.size.split('x');
+    box.style.width = w + 'px'; box.style.height = h + 'px';
+  };
+  document.getElementById('unframe').onclick = () => {
+    if (!frame) return;
+    const inside = frame.contentWindow;
+    frame.remove(); frame = null; last = null;
+    const before = heard;
+    report.textContent = 'iframe removed. Listening for 2 seconds for anything it still sends...';
+    setTimeout(() => {
+      if (frame) return;
+      report.textContent = `iframe removed. Messages from it in the 2 seconds since: ${heard - before}. Its window is ${inside.closed ? 'closed' : 'STILL OPEN'}. ` +
+        'The library was only ever loaded inside the frame, so this page has no listener, timer or observer of its to clean up.';
+    }, 2000);
+  };
+  document.getElementById('reframe').onclick = () => {
+    if (frame) return;
+    frame = document.createElement('iframe');
+    frame.id = 'frame'; frame.src = 'frame.html'; frame.title = 'Chart in an iframe';
+    box.append(frame);
+  };
 </script>

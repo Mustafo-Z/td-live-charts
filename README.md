@@ -1,7 +1,7 @@
 # td-live-charts
 
 A candlestick charting library written from scratch for the Twelve Data hackathon:
-no Chart.js, no Lightweight Charts, no uPlot, no framework. 14.0 kB gzipped, zero
+no Chart.js, no Lightweight Charts, no uPlot, no framework. 14.1 kB gzipped, zero
 runtime dependencies (`npm run size`): the library imports nothing. The four packages under
 `dependencies` in `package.json` (`ws`, `tsx`, `esbuild`, `typescript`) are the demo server's and the
 deploy's, which builds and runs from source; none is in the bundle. One TypeScript service reads the Twelve Data WebSocket and
@@ -9,7 +9,8 @@ feeds the demo.
 
 - **Live demo:** https://tdcharts.mziyo.com (BTC/USD, pill says LIVE, REPLAY or SIM)
 - **Test harness:** https://tdcharts.mziyo.com/examples/harness.html (one button per failure)
-- **Why each choice:** [DECISIONS.md](DECISIONS.md) (23 entries, each with what was rejected, and a [list of what didn't work](DECISIONS.md#what-didnt-work) at the top). Research: [RESEARCH.md](RESEARCH.md). Brief: [BRIEF.md](BRIEF.md).
+- **Embedded views:** https://tdcharts.mziyo.com/examples/embed.html (in page content, and in a resizable iframe the way a WebView hosts a page)
+- **Why each choice:** [DECISIONS.md](DECISIONS.md) (24 entries, each with what was rejected, and a [list of what didn't work](DECISIONS.md#what-didnt-work) at the top). Research: [RESEARCH.md](RESEARCH.md). Brief: [BRIEF.md](BRIEF.md).
 
 <p>
   <img src="docs/img/gap-and-ghost.png" alt="Test harness: a revised candle keeps a dashed outline of what it first showed, and five minutes without data stay on the axis, hatched" width="41%">
@@ -69,6 +70,7 @@ A full typed example with the feed adapter and the headless chart is
 | `resize(width?, height?)` | Fixed size, or refit to the container. The chart also follows its container by itself. |
 | `on(event, fn)` / `off(event, fn)` | `update`, `timeframe`, `range`, `crosshair`, `revision`, `gap`, `stale`, `xray`, `frame`, `destroy`. |
 | `getState()` | Frozen snapshot: timeframe, visible range, crosshair, `integrity`, `xray`, per-series counters and gaps. Never the series. |
+| `getCandles(id)` | A copy of the shown timeframe's candles, oldest first. For tests and exports; the chart keeps no reference to it. |
 | `destroy()` | Removes the canvas and every listener, observer, frame and timer. Safe to call twice; later calls to the chart do nothing. |
 
 Options: `timeframe`, `maxCandles` (5000), `barSpacing`, `theme`, `honestData` (true),
@@ -159,9 +161,9 @@ and press **Late tick**, **5 min gap**, **Pause feed**, **X-ray**.
 Size, measured by `npm run size` (minified, gzip level 9):
 
 ```
-lib/core (no DOM: data, scales, scene)    10.6 kB gzipped  (28.8 kB minified)
-whole library (core + canvas + feed)      13.8 kB gzipped  (36.6 kB minified)
-dist/tdcharts.js (IIFE, one <script>)     14.0 kB gzipped  (37.0 kB minified)
+lib/core (no DOM: data, scales, scene)    10.6 kB gzipped  (28.9 kB minified)
+whole library (core + canvas + feed)      13.9 kB gzipped  (36.7 kB minified)
+dist/tdcharts.js (IIFE, one <script>)     14.1 kB gzipped  (37.2 kB minified)
 runtime dependencies: 0
 ```
 
@@ -174,8 +176,8 @@ server and the build, and none of them is in the bundle.
 | Criterion | Where | Proof |
 |---|---|---|
 | Live feed, scales, edge cases | [lib/core/store.ts](lib/core/store.ts) and [docs/UPDATE-RULES.md](docs/UPDATE-RULES.md) (what happens to every kind of update); [timescale.ts](lib/core/timescale.ts), [pricescale.ts](lib/core/pricescale.ts); reconnect in [lib/feed/index.ts](lib/feed/index.ts) | `test/core-store.test.ts`, `core-scales.test.ts`, `core-view.test.ts`, `feed.test.ts`; harness buttons: 100 duplicates, late tick, too-old tick, gap, reconnect, 100k burst |
-| API, integration, cleanup | [lib/index.ts](lib/index.ts) (the whole public surface, 96 lines); [examples/](examples/) for vanilla JS, embedded, TypeScript; touch in [lib/canvas/input.ts](lib/canvas/input.ts); [disposables.ts](lib/canvas/disposables.ts) | `test/destroy.test.ts`; the harness counts listeners, frames, timers and observers after `destroy()` and shows 0 |
-| Architecture, portability | `lib/core/` has its own tsconfig without DOM types, so a DOM call in it does not compile; the painter is 52 lines | [docs/PORTING.md](docs/PORTING.md): the core to Dart/Flutter; every test runs headless in Node |
+| API, integration, cleanup | [lib/index.ts](lib/index.ts) (the whole public surface, 108 lines); [examples/](examples/) for vanilla JS, embedded in a page and in a resizable iframe ([embed.html](https://tdcharts.mziyo.com/examples/embed.html)), TypeScript; touch in [lib/canvas/input.ts](lib/canvas/input.ts); [disposables.ts](lib/canvas/disposables.ts) | `test/destroy.test.ts`; the harness counts listeners, frames, timers and observers after `destroy()` and shows 0, also after 200 charts in a row ([measured below](#cleanup-measured)) |
+| Architecture, portability | `lib/core/` has its own tsconfig without DOM types, so a DOM call in it does not compile; the painter is 52 lines | [docs/PORTING.md](docs/PORTING.md): the core to Dart/Flutter; every test runs headless in Node; the update rules are also data, [test/vectors/update-rules.json](test/vectors/update-rules.json) (42 cases), which a port must pass |
 | Product judgment, original features | [RESEARCH.md](RESEARCH.md), features A and B above | `test/honest.test.ts`, `test/xray.test.ts`, the harness |
 | Decision-making | [DECISIONS.md](DECISIONS.md): chose / why / rejected / cost for each, including what changed on the way | entries 3 and 6 record a first plan that was dropped; 12 records the rejected gestures and designs |
 | Data hygiene | next section | `getState()` is frozen and has no series; nothing on `window` |
@@ -219,6 +221,29 @@ timeframe (about 49 days of ticks, 1 in 10 late, 1 in 50 an exact repeat, a
 | Heap after GC at 250k / 500k / 750k / 1M updates | 8.6 / 8.6 / 8.6 / 8.6 MB |
 | One frame | 713 draw commands |
 
+## Cleanup, measured
+
+"Does `destroy()` clean up every listener, loop and timer?" The
+[harness](https://tdcharts.mziyo.com/examples/harness.html) has a button for it:
+**Create and destroy 200 charts**. Each chart gets history, 50 updates, a
+resize, one drawn frame and an X-ray opened and closed, then `destroy()`. The
+page wraps `addEventListener`, `setTimeout`, `requestAnimationFrame` and
+`ResizeObserver` before the library loads and counts only what `tdcharts.js`
+registers. Headless Chrome, 13 December, desktop size and 375 x 812 with touch:
+
+| | |
+|---|---|
+| Charts created and destroyed | 200 |
+| Registered while one chart is alive | 14 (listeners, one observer, frames, timers) |
+| Left afterwards: listeners / timers / animation frames / ResizeObservers / DOM nodes | 0 / 0 / 0 / 0 / 0 |
+| Time | about 3.3 s, nearly all of it the one frame each chart waits for (200 frames at 60 Hz) |
+
+The same is asserted without a browser in `test/destroy.test.ts` and
+`test/public-api.test.ts` (calls after `destroy()` schedule nothing). In the
+iframe example, removing the iframe closes its window and the page hears nothing
+from it afterwards; the host page never loads the library, so it has nothing of
+the chart's to clean up.
+
 ## Unattended operation
 
 Production runs `FEED=live`. If no live tick arrives for 5 minutes (key
@@ -238,14 +263,14 @@ production caches `.js` and `.css` for 4 hours.
 
 - **One X-ray at a time, on the first series.** Its loading bar does not animate.
 - **The Latest button is drawn on the canvas,** so a screen reader does not announce it; the `End` key does the same and is named in the canvas label.
-- **Touch was tested with Chrome's emulated touch** at phone size, not on a real phone.
+- **Touch was tested on one real phone** (Android, Chrome) and with Chrome's emulated touch at 375 x 812. Not on iOS.
 - **The fallback has not fired in production.** It is tested with fake feeds and was run locally without a key (pill went from "live: down" to REPLAY); the switch back to live is covered only by the unit test.
 - **The shipped recording has BTC/USD and EUR/USD only** (6 minutes, looped). During a fallback, a symbol that is not in the recording (ETH/USD in production) shows an empty chart, unless the server recorded its own ticks with `RECORD=1`.
 - **During a replay fallback, timeframes above 1m show synthetic history** before the replayed minutes. The pill says REPLAY throughout.
 - **A late tick repeated exactly** is counted as `merged`, not `duplicate`.
 - **UTC only.** No time-zone setting, no indicators, no drawing tools, no multiple panes: left out on purpose, [decision 14](DECISIONS.md#14-left-out).
 - **Not published to npm.** Use `dist/lib` or the single file.
-- **The Flutter port is a guide, not code:** [docs/PORTING.md](docs/PORTING.md).
+- **The Flutter port is a guide, not code:** [docs/PORTING.md](docs/PORTING.md). What a port must pass is code: [test/vectors/update-rules.json](test/vectors/update-rules.json).
 
 ## Run
 

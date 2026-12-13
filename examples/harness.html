@@ -37,6 +37,7 @@
   <button id="pause" title="Stop the feed. After 5 seconds the chart says STALE.">Pause feed</button>
   <button id="destroy" title="destroy() and check that nothing is left registered">destroy()</button>
   <button id="create">Create again</button>
+  <button id="cycle" title="Create a chart, load history, send 50 updates, resize it, open and close an X-ray, destroy it. 200 times. Then count what tdcharts.js still has registered.">Create and destroy 200 charts</button>
   <span id="pill" title="Scripted feed: SCRIPTED while updates arrive, STALE when they stop">SCRIPTED</span>
 </header>
 <div id="chart"></div>
@@ -223,6 +224,48 @@
     say(`destroy(): ${live.listeners} listeners, ${live.frames.size} animation frames, ${live.timers.size} timers, ${live.observers} observers, ${$('chart').childElementCount} DOM nodes left. ${left === 0 ? 'Clean.' : 'LEAK.'}`);
   };
   $('create').onclick = create;
+
+  // 200 full lifetimes, then count what the library still has registered with
+  // the browser. The page's own chart is destroyed first so the counts are
+  // absolute: anything above 0 afterwards is a leak.
+  $('cycle').onclick = async () => {
+    if ($('cycle').disabled) return;
+    $('cycle').disabled = true;
+    if (chart) { chart.destroy(); chart = null; $('pill').textContent = 'NO CHART'; $('pill').className = 'off'; }
+    const N = 200;
+    const host = document.createElement('div');
+    host.style.cssText = 'position:fixed;right:12px;bottom:130px;width:320px;height:200px;border:1px solid #263042;z-index:5';
+    document.body.append(host);
+    const frame = () => new Promise((r) => raf(r));
+    const history = historyFor(900).slice(-200);
+    const minutes = [...truth.values()];
+    let peak = 0, opened = 0;
+    const t0 = performance.now();
+    for (let i = 0; i < N; i++) {
+      const c = TDCharts.createChart(host, { timeframe: '15m', detailFrom: () => 0,
+        loadDetail: (id, from, to) => Promise.resolve(minutes.filter((m) => m.time >= from && m.time < to).map((m) => ({ ...m }))) });
+      c.setSeries('price', { type: 'candles', label: 'cycle ' + (i + 1) });
+      c.setHistory('price', history);
+      let t = history[history.length - 1].time + 900, p = history[history.length - 1].close;
+      for (let k = 0; k < 50; k++) c.update('price', { time: (t += 5), price: (p += (k % 7) - 3) });
+      c.resize(240 + (i % 80), 150 + (i % 50));
+      if (c.setXray(history[history.length - 5].time)) opened++;
+      await frame();                                   // let it draw, load the detail and observe its size
+      c.setXray(null);
+      peak = Math.max(peak, live.listeners + live.frames.size + live.timers.size + live.observers);
+      c.destroy();
+      if (i % 10 === 9) say(`Create and destroy: ${i + 1} of ${N}...`);
+    }
+    const ms = performance.now() - t0;
+    await frame(); await frame();                      // anything still scheduled would show up here
+    const nodes = host.childElementCount;
+    host.remove();
+    const left = live.listeners + live.frames.size + live.timers.size + live.observers + nodes;
+    say(`${N} charts created and destroyed in ${ms.toFixed(0)} ms (history, 50 updates, resize, X-ray opened ${opened} times, destroy). ` +
+      `Left over from tdcharts.js: ${live.listeners} listeners, ${live.timers.size} timers, ${live.frames.size} animation frames, ${live.observers} ResizeObservers, ${nodes} DOM nodes. ` +
+      `While alive a chart had ${peak} registered. ${left === 0 ? 'Clean.' : 'LEAK.'}`);
+    $('cycle').disabled = false;
+  };
 
   // ---- visible counters ----
   setInterval(() => {

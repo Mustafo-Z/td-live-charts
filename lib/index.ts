@@ -34,6 +34,9 @@ interface ChartData {
   off<K extends keyof ChartEvents>(event: K, fn: (payload: ChartEvents[K]) => void): void;
   // A frozen snapshot: view, counters, gaps. Never the series itself.
   getState(): ChartState;
+  // A copy of the candles of the shown timeframe, oldest first. For tests and
+  // exports: the chart itself never needs it, and it allocates one object per candle.
+  getCandles(id: string): Candle[];
   destroy(): void;
 }
 
@@ -100,5 +103,6 @@ function dataMethods(core: ChartCore): Omit<ChartData, 'destroy'> {
     on: (event, fn) => core.on(event, fn),
     off: (event, fn) => core.off(event, fn),
     getState: () => core.getState(),
+    getCandles: (id) => core.getCandles(id),
   };
 }

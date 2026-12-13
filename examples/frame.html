@@ -1,0 +1,31 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>td-live-charts: the page inside the frame</title>
+<!-- The whole page is one chart: what a WebView or an iframe would load.
+     It fills its viewport, follows it, and tells the host page its size. -->
+<style>html, body, #chart { margin: 0; height: 100%; background: #0b0e14; }</style>
+<div id="chart"></div>
+<script src="../tdcharts.js"></script>
+<script>
+  let time = Math.floor(Date.now() / 60000) * 60 - 300 * 60, price = 100;
+  const history = Array.from({ length: 300 }, () => {
+    const open = price;
+    price = Math.max(1, price + (Math.random() - 0.5) * 0.8);
+    time += 60;
+    return { time, open, high: Math.max(open, price) + 0.1, low: Math.min(open, price) - 0.1, close: price };
+  });
+  const chart = TDCharts.createChart(document.getElementById('chart'), { timeframe: '1m' });
+  chart.setSeries('price', { type: 'candles', label: 'In a frame' });
+  chart.setHistory('price', history);
+  // A live feed, so there is something running to stop.
+  const feed = setInterval(() => chart.update('price', { time: (time += 5), price: (price += (Math.random() - 0.5) * 0.3) }), 250);
+  // Tell the host what the chart drew, on every frame it draws.
+  let frames = 0;
+  chart.on('frame', () => {
+    const canvas = document.querySelector('canvas');
+    parent.postMessage({ tdcharts: true, frames: ++frames, viewport: [innerWidth, innerHeight], canvas: [canvas.clientWidth, canvas.clientHeight] }, '*');
+  });
+  // A host that unloads the page gets a clean shutdown too.
+  addEventListener('pagehide', () => { clearInterval(feed); chart.destroy(); });
+</script>

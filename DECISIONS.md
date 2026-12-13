@@ -171,3 +171,10 @@ Things that were built or assumed, turned out wrong, and were changed. Each link
 - **Rejected:** a fixed axis width. It is either too narrow for BTC with decimals or wastes a fifth of a phone screen on a 2-digit price.
 - **Rejected:** measuring the text in the canvas. The core has no DOM, and the estimate (0.62 of the font size per character) is what a port would use too.
 - **Cost:** the plot is 14 px narrower than it strictly needs to be, and a price that gains three or more characters at once still moves the plot, once. The first frame of a view is built twice.
+
+## 24. The update rules are also a JSON file; `getCandles()` exists to check them
+- **Chose:** `test/vectors/update-rules.json`, 42 cases (history, updates, the result expected for each, the final candles and counters), run by one test through the public API. For that the API gained `getCandles(id)`, which returns a copy of the shown timeframe's candles.
+- **Why:** the TypeScript tests prove this implementation. A port to Dart needs the same proof without reading TypeScript, and data is the only form both can run.
+- **Why a new method:** `getState()` deliberately has no series in it (entry 2, data hygiene), so the final candles could not be checked from outside. `getCandles` returns new objects on every call; the chart keeps no reference, and nothing in the library calls it.
+- **Rejected:** reading the candles back out of the scene's draw commands. It would test the scales and the rounding, not the rules.
+- **Cost:** one object per candle on each call, so it is not for use on every frame. The final candles and counters in the file were recorded from this implementation and read through, not derived independently; the expected result of each update was written by hand first, and all 42 matched.

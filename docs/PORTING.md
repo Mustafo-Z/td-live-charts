@@ -120,9 +120,28 @@ The core never reaches out; the host calls in. In the browser the host is
 - **Number semantics.** Times are whole seconds and fit in a double; in Dart keep candle times as `double` inside the columns and convert at the API edge, or use `Int64List` for `time`. `>>>` in `lowerBound` becomes `~/ 2`.
 - **Tests.** The `node:test` files port to `package:test` nearly one to one, because they only call the public API and compare numbers and command lists. Port them first: they are the specification.
 
+## When a port is correct: the shared cases
+
+[test/vectors/update-rules.json](../test/vectors/update-rules.json) holds the update rules as data: 42 cases covering duplicates, out-of-order and late updates, merges, gaps, the kept window, invalid values and the year-2100 cap, plus three on higher timeframes. Nothing in the file is TypeScript.
+
+Each case is:
+
+| Field | Meaning |
+|---|---|
+| `timeframe`, `maxCandles` | chart options |
+| `history` | candles for `setHistory` |
+| `updates` | a list of `{ update, expect }`: call `update()` with `update`, the result must be `expect` |
+| `final.candles` | the candles of the shown timeframe afterwards, oldest first |
+| `final.counters` | how many updates got each result |
+| `final.missingIntervals`, `final.gapRanges` | the gaps afterwards |
+
+The strings `"NaN"`, `"Infinity"` and `"-Infinity"` stand for those numbers, which JSON cannot hold. Times are UNIX seconds.
+
+`test/vectors.test.ts` (47 lines) runs every case through the exported API. **A Flutter port is correct on the data layer when the same JSON passes in `dart test`**: read the file, do the same calls, compare. It needs no rendering, so it is the first thing to make green. The expected result of each update was written by hand from [UPDATE-RULES.md](UPDATE-RULES.md); the final candles and counters were recorded from this implementation and checked by reading.
+
 ## Order of work
 
-1. `columns`, `store`, `series` with their tests (`core-store.test.ts`): the data layer works before anything draws.
+1. `columns`, `store`, `series` until `test/vectors/update-rules.json` passes, then their tests (`core-store.test.ts`): the data layer works before anything draws.
 2. `timescale`, `pricescale`, `xray` with `core-scales.test.ts`.
 3. `chart` and `scene`; compare the Dart scene's commands against a JSON dump of the TypeScript scene for the same input. Same input must give the same commands.
 4. `ChartPainter`, then the gesture widget.

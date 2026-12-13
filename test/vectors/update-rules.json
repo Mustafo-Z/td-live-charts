@@ -1,0 +1,967 @@
+{
+  "about": "Update-rule cases for td-live-charts. See docs/UPDATE-RULES.md and docs/PORTING.md. Times are UNIX seconds; the base interval is 60 s. The strings \"NaN\", \"Infinity\" and \"-Infinity\" stand for those numbers, which JSON cannot hold. For each case: create a chart with `timeframe` and `maxCandles`, add one series, call setHistory(history), then update() once per entry in `updates` and compare the result with `expect`. Afterwards the candles of the shown timeframe, the counters and the gaps must equal `final`.",
+  "cases": [
+    {
+      "name": "first tick on an empty series opens a candle",
+      "rule": "appended",
+      "timeframe": "1m",
+      "maxCandles": 5000,
+      "history": [],
+      "updates": [
+        {"update":{"time":1797120005,"price":100},"expect":"appended"}
+      ],
+      "final": {
+        "candles": [
+          {"time":1797120000,"open":100,"high":100,"low":100,"close":100}
+        ],
+        "counters": {"appended":1,"updated":0,"merged":0,"inserted":0,"duplicate":0,"dropped":0,"invalid":0},
+        "missingIntervals": 0,
+        "gapRanges": []
+      }
+    },
+    {
+      "name": "ticks in the same minute update the last candle",
+      "rule": "updated",
+      "timeframe": "1m",
+      "maxCandles": 5000,
+      "history": [],
+      "updates": [
+        {"update":{"time":1797120005,"price":100},"expect":"appended"},
+        {"update":{"time":1797120010,"price":101},"expect":"updated"},
+        {"update":{"time":1797120020,"price":99},"expect":"updated"},
+        {"update":{"time":1797120059,"price":100.5},"expect":"updated"}
+      ],
+      "final": {
+        "candles": [
+          {"time":1797120000,"open":100,"high":101,"low":99,"close":100.5}
+        ],
+        "counters": {"appended":1,"updated":3,"merged":0,"inserted":0,"duplicate":0,"dropped":0,"invalid":0},
+        "missingIntervals": 0,
+        "gapRanges": []
+      }
+    },
+    {
+      "name": "a tick in the next minute appends",
+      "rule": "appended",
+      "timeframe": "1m",
+      "maxCandles": 5000,
+      "history": [],
+      "updates": [
+        {"update":{"time":1797120005,"price":100},"expect":"appended"},
+        {"update":{"time":1797120060,"price":101},"expect":"appended"},
+        {"update":{"time":1797120119,"price":102},"expect":"updated"},
+        {"update":{"time":1797120120,"price":103},"expect":"appended"}
+      ],
+      "final": {
+        "candles": [
+          {"time":1797120000,"open":100,"high":100,"low":100,"close":100},
+          {"time":1797120060,"open":101,"high":102,"low":101,"close":102},
+          {"time":1797120120,"open":103,"high":103,"low":103,"close":103}
+        ],
+        "counters": {"appended":3,"updated":1,"merged":0,"inserted":0,"duplicate":0,"dropped":0,"invalid":0},
+        "missingIntervals": 0,
+        "gapRanges": []
+      }
+    },
+    {
+      "name": "bucket edges: second 59 and second 60 are different candles",
+      "rule": "appended",
+      "timeframe": "1m",
+      "maxCandles": 5000,
+      "history": [],
+      "updates": [
+        {"update":{"time":1797120059,"price":100},"expect":"appended"},
+        {"update":{"time":1797120060,"price":101},"expect":"appended"}
+      ],
+      "final": {
+        "candles": [
+          {"time":1797120000,"open":100,"high":100,"low":100,"close":100},
+          {"time":1797120060,"open":101,"high":101,"low":101,"close":101}
+        ],
+        "counters": {"appended":2,"updated":0,"merged":0,"inserted":0,"duplicate":0,"dropped":0,"invalid":0},
+        "missingIntervals": 0,
+        "gapRanges": []
+      }
+    },
+    {
+      "name": "a tick after history updates the newest history candle",
+      "rule": "updated",
+      "timeframe": "1m",
+      "maxCandles": 5000,
+      "history": [
+        {"time":1797120000,"open":100,"high":101,"low":99,"close":100.5},
+        {"time":1797120060,"open":100.5,"high":102,"low":100,"close":101},
+        {"time":1797120120,"open":101,"high":101.5,"low":100.5,"close":101.2}
+      ],
+      "updates": [
+        {"update":{"time":1797120125,"price":103},"expect":"updated"},
+        {"update":{"time":1797120130,"price":100.2},"expect":"updated"}
+      ],
+      "final": {
+        "candles": [
+          {"time":1797120000,"open":100,"high":101,"low":99,"close":100.5},
+          {"time":1797120060,"open":100.5,"high":102,"low":100,"close":101},
+          {"time":1797120120,"open":101,"high":103,"low":100.2,"close":100.2}
+        ],
+        "counters": {"appended":0,"updated":2,"merged":0,"inserted":0,"duplicate":0,"dropped":0,"invalid":0},
+        "missingIntervals": 0,
+        "gapRanges": []
+      }
+    },
+    {
+      "name": "a tick after history appends the next minute",
+      "rule": "appended",
+      "timeframe": "1m",
+      "maxCandles": 5000,
+      "history": [
+        {"time":1797120000,"open":100,"high":101,"low":99,"close":100.5},
+        {"time":1797120060,"open":100.5,"high":102,"low":100,"close":101},
+        {"time":1797120120,"open":101,"high":101.5,"low":100.5,"close":101.2}
+      ],
+      "updates": [
+        {"update":{"time":1797120180,"price":101.4},"expect":"appended"}
+      ],
+      "final": {
+        "candles": [
+          {"time":1797120000,"open":100,"high":101,"low":99,"close":100.5},
+          {"time":1797120060,"open":100.5,"high":102,"low":100,"close":101},
+          {"time":1797120120,"open":101,"high":101.5,"low":100.5,"close":101.2},
+          {"time":1797120180,"open":101.4,"high":101.4,"low":101.4,"close":101.4}
+        ],
+        "counters": {"appended":1,"updated":0,"merged":0,"inserted":0,"duplicate":0,"dropped":0,"invalid":0},
+        "missingIntervals": 0,
+        "gapRanges": []
+      }
+    },
+    {
+      "name": "a candle for the last interval replaces it",
+      "rule": "updated",
+      "timeframe": "1m",
+      "maxCandles": 5000,
+      "history": [
+        {"time":1797120000,"open":100,"high":101,"low":99,"close":100.5},
+        {"time":1797120060,"open":100.5,"high":102,"low":100,"close":101},
+        {"time":1797120120,"open":101,"high":101.5,"low":100.5,"close":101.2}
+      ],
+      "updates": [
+        {"update":{"time":1797120120,"open":101,"high":103,"low":100,"close":102.5},"expect":"updated"}
+      ],
+      "final": {
+        "candles": [
+          {"time":1797120000,"open":100,"high":101,"low":99,"close":100.5},
+          {"time":1797120060,"open":100.5,"high":102,"low":100,"close":101},
+          {"time":1797120120,"open":101,"high":103,"low":100,"close":102.5}
+        ],
+        "counters": {"appended":0,"updated":1,"merged":0,"inserted":0,"duplicate":0,"dropped":0,"invalid":0},
+        "missingIntervals": 0,
+        "gapRanges": []
+      }
+    },
+    {
+      "name": "a candle for a newer interval appends",
+      "rule": "appended",
+      "timeframe": "1m",
+      "maxCandles": 5000,
+      "history": [
+        {"time":1797120000,"open":100,"high":101,"low":99,"close":100.5},
+        {"time":1797120060,"open":100.5,"high":102,"low":100,"close":101},
+        {"time":1797120120,"open":101,"high":101.5,"low":100.5,"close":101.2}
+      ],
+      "updates": [
+        {"update":{"time":1797120180,"open":101.2,"high":101.9,"low":101,"close":101.5},"expect":"appended"}
+      ],
+      "final": {
+        "candles": [
+          {"time":1797120000,"open":100,"high":101,"low":99,"close":100.5},
+          {"time":1797120060,"open":100.5,"high":102,"low":100,"close":101},
+          {"time":1797120120,"open":101,"high":101.5,"low":100.5,"close":101.2},
+          {"time":1797120180,"open":101.2,"high":101.9,"low":101,"close":101.5}
+        ],
+        "counters": {"appended":1,"updated":0,"merged":0,"inserted":0,"duplicate":0,"dropped":0,"invalid":0},
+        "missingIntervals": 0,
+        "gapRanges": []
+      }
+    },
+    {
+      "name": "fractional timestamps belong to the minute they fall in",
+      "rule": "updated",
+      "timeframe": "1m",
+      "maxCandles": 5000,
+      "history": [],
+      "updates": [
+        {"update":{"time":1797120000.25,"price":100},"expect":"appended"},
+        {"update":{"time":1797120059.999,"price":101},"expect":"updated"},
+        {"update":{"time":1797120060.001,"price":102},"expect":"appended"}
+      ],
+      "final": {
+        "candles": [
+          {"time":1797120000,"open":100,"high":101,"low":100,"close":101},
+          {"time":1797120060,"open":102,"high":102,"low":102,"close":102}
+        ],
+        "counters": {"appended":2,"updated":1,"merged":0,"inserted":0,"duplicate":0,"dropped":0,"invalid":0},
+        "missingIntervals": 0,
+        "gapRanges": []
+      }
+    },
+    {
+      "name": "the same tick again is a duplicate",
+      "rule": "duplicate",
+      "timeframe": "1m",
+      "maxCandles": 5000,
+      "history": [],
+      "updates": [
+        {"update":{"time":1797120005,"price":100},"expect":"appended"},
+        {"update":{"time":1797120005,"price":100},"expect":"duplicate"},
+        {"update":{"time":1797120005,"price":100},"expect":"duplicate"}
+      ],
+      "final": {
+        "candles": [
+          {"time":1797120000,"open":100,"high":100,"low":100,"close":100}
+        ],
+        "counters": {"appended":1,"updated":0,"merged":0,"inserted":0,"duplicate":2,"dropped":0,"invalid":0},
+        "missingIntervals": 0,
+        "gapRanges": []
+      }
+    },
+    {
+      "name": "same time, different price is a new trade",
+      "rule": "duplicate",
+      "timeframe": "1m",
+      "maxCandles": 5000,
+      "history": [],
+      "updates": [
+        {"update":{"time":1797120005,"price":100},"expect":"appended"},
+        {"update":{"time":1797120005,"price":101},"expect":"updated"},
+        {"update":{"time":1797120005,"price":100},"expect":"updated"}
+      ],
+      "final": {
+        "candles": [
+          {"time":1797120000,"open":100,"high":101,"low":100,"close":100}
+        ],
+        "counters": {"appended":1,"updated":2,"merged":0,"inserted":0,"duplicate":0,"dropped":0,"invalid":0},
+        "missingIntervals": 0,
+        "gapRanges": []
+      }
+    },
+    {
+      "name": "same price, later time is a new trade",
+      "rule": "duplicate",
+      "timeframe": "1m",
+      "maxCandles": 5000,
+      "history": [],
+      "updates": [
+        {"update":{"time":1797120005,"price":100},"expect":"appended"},
+        {"update":{"time":1797120006,"price":100},"expect":"updated"}
+      ],
+      "final": {
+        "candles": [
+          {"time":1797120000,"open":100,"high":100,"low":100,"close":100}
+        ],
+        "counters": {"appended":1,"updated":1,"merged":0,"inserted":0,"duplicate":0,"dropped":0,"invalid":0},
+        "missingIntervals": 0,
+        "gapRanges": []
+      }
+    },
+    {
+      "name": "only the previous tick is compared: A B A is three trades",
+      "rule": "duplicate",
+      "timeframe": "1m",
+      "maxCandles": 5000,
+      "history": [],
+      "updates": [
+        {"update":{"time":1797120000,"price":100},"expect":"appended"},
+        {"update":{"time":1797120000,"price":101},"expect":"updated"},
+        {"update":{"time":1797120000,"price":100},"expect":"updated"},
+        {"update":{"time":1797120000,"price":100},"expect":"duplicate"}
+      ],
+      "final": {
+        "candles": [
+          {"time":1797120000,"open":100,"high":101,"low":100,"close":100}
+        ],
+        "counters": {"appended":1,"updated":2,"merged":0,"inserted":0,"duplicate":1,"dropped":0,"invalid":0},
+        "missingIntervals": 0,
+        "gapRanges": []
+      }
+    },
+    {
+      "name": "a candle equal to the stored candle is a duplicate",
+      "rule": "duplicate",
+      "timeframe": "1m",
+      "maxCandles": 5000,
+      "history": [
+        {"time":1797120000,"open":100,"high":101,"low":99,"close":100.5},
+        {"time":1797120060,"open":100.5,"high":102,"low":100,"close":101},
+        {"time":1797120120,"open":101,"high":101.5,"low":100.5,"close":101.2}
+      ],
+      "updates": [
+        {"update":{"time":1797120120,"open":101,"high":101.5,"low":100.5,"close":101.2},"expect":"duplicate"},
+        {"update":{"time":1797120060,"open":100.5,"high":102,"low":100,"close":101},"expect":"duplicate"}
+      ],
+      "final": {
+        "candles": [
+          {"time":1797120000,"open":100,"high":101,"low":99,"close":100.5},
+          {"time":1797120060,"open":100.5,"high":102,"low":100,"close":101},
+          {"time":1797120120,"open":101,"high":101.5,"low":100.5,"close":101.2}
+        ],
+        "counters": {"appended":0,"updated":0,"merged":0,"inserted":0,"duplicate":2,"dropped":0,"invalid":0},
+        "missingIntervals": 0,
+        "gapRanges": []
+      }
+    },
+    {
+      "name": "a candle that differs in one price is not a duplicate",
+      "rule": "duplicate",
+      "timeframe": "1m",
+      "maxCandles": 5000,
+      "history": [
+        {"time":1797120000,"open":100,"high":101,"low":99,"close":100.5},
+        {"time":1797120060,"open":100.5,"high":102,"low":100,"close":101},
+        {"time":1797120120,"open":101,"high":101.5,"low":100.5,"close":101.2}
+      ],
+      "updates": [
+        {"update":{"time":1797120120,"open":101,"high":101.5,"low":100.5,"close":101.3},"expect":"updated"}
+      ],
+      "final": {
+        "candles": [
+          {"time":1797120000,"open":100,"high":101,"low":99,"close":100.5},
+          {"time":1797120060,"open":100.5,"high":102,"low":100,"close":101},
+          {"time":1797120120,"open":101,"high":101.5,"low":100.5,"close":101.3}
+        ],
+        "counters": {"appended":0,"updated":1,"merged":0,"inserted":0,"duplicate":0,"dropped":0,"invalid":0},
+        "missingIntervals": 0,
+        "gapRanges": []
+      }
+    },
+    {
+      "name": "whole-minute timestamps: equal times apply in arrival order",
+      "rule": "updated",
+      "timeframe": "1m",
+      "maxCandles": 5000,
+      "history": [],
+      "updates": [
+        {"update":{"time":1797120000,"price":100},"expect":"appended"},
+        {"update":{"time":1797120000,"price":102},"expect":"updated"},
+        {"update":{"time":1797120000,"price":99},"expect":"updated"},
+        {"update":{"time":1797120000,"price":101},"expect":"updated"}
+      ],
+      "final": {
+        "candles": [
+          {"time":1797120000,"open":100,"high":102,"low":99,"close":101}
+        ],
+        "counters": {"appended":1,"updated":3,"merged":0,"inserted":0,"duplicate":0,"dropped":0,"invalid":0},
+        "missingIntervals": 0,
+        "gapRanges": []
+      }
+    },
+    {
+      "name": "an older tick inside the last candle widens it but keeps the close",
+      "rule": "updated",
+      "timeframe": "1m",
+      "maxCandles": 5000,
+      "history": [],
+      "updates": [
+        {"update":{"time":1797120030,"price":100},"expect":"appended"},
+        {"update":{"time":1797120040,"price":101},"expect":"updated"},
+        {"update":{"time":1797120010,"price":105},"expect":"updated"},
+        {"update":{"time":1797120020,"price":95},"expect":"updated"}
+      ],
+      "final": {
+        "candles": [
+          {"time":1797120000,"open":100,"high":105,"low":95,"close":101}
+        ],
+        "counters": {"appended":1,"updated":3,"merged":0,"inserted":0,"duplicate":0,"dropped":0,"invalid":0},
+        "missingIntervals": 0,
+        "gapRanges": []
+      }
+    },
+    {
+      "name": "a late tick for a closed live candle merges: high widens, close stays",
+      "rule": "merged",
+      "timeframe": "1m",
+      "maxCandles": 5000,
+      "history": [],
+      "updates": [
+        {"update":{"time":1797120010,"price":100},"expect":"appended"},
+        {"update":{"time":1797120050,"price":101},"expect":"updated"},
+        {"update":{"time":1797120070,"price":102},"expect":"appended"},
+        {"update":{"time":1797120030,"price":104},"expect":"merged"}
+      ],
+      "final": {
+        "candles": [
+          {"time":1797120000,"open":100,"high":104,"low":100,"close":101},
+          {"time":1797120060,"open":102,"high":102,"low":102,"close":102}
+        ],
+        "counters": {"appended":2,"updated":1,"merged":1,"inserted":0,"duplicate":0,"dropped":0,"invalid":0},
+        "missingIntervals": 0,
+        "gapRanges": []
+      }
+    },
+    {
+      "name": "a late tick newer than the tick that set the close moves the close",
+      "rule": "merged",
+      "timeframe": "1m",
+      "maxCandles": 5000,
+      "history": [],
+      "updates": [
+        {"update":{"time":1797120010,"price":100},"expect":"appended"},
+        {"update":{"time":1797120020,"price":101},"expect":"updated"},
+        {"update":{"time":1797120070,"price":102},"expect":"appended"},
+        {"update":{"time":1797120040,"price":100.5},"expect":"merged"}
+      ],
+      "final": {
+        "candles": [
+          {"time":1797120000,"open":100,"high":101,"low":100,"close":100.5},
+          {"time":1797120060,"open":102,"high":102,"low":102,"close":102}
+        ],
+        "counters": {"appended":2,"updated":1,"merged":1,"inserted":0,"duplicate":0,"dropped":0,"invalid":0},
+        "missingIntervals": 0,
+        "gapRanges": []
+      }
+    },
+    {
+      "name": "a late tick for a closed history candle never replaces its close",
+      "rule": "merged",
+      "timeframe": "1m",
+      "maxCandles": 5000,
+      "history": [
+        {"time":1797120000,"open":100,"high":101,"low":99,"close":100.5},
+        {"time":1797120060,"open":100.5,"high":102,"low":100,"close":101},
+        {"time":1797120120,"open":101,"high":101.5,"low":100.5,"close":101.2}
+      ],
+      "updates": [
+        {"update":{"time":1797120059,"price":98},"expect":"merged"},
+        {"update":{"time":1797120119,"price":103},"expect":"merged"}
+      ],
+      "final": {
+        "candles": [
+          {"time":1797120000,"open":100,"high":101,"low":98,"close":100.5},
+          {"time":1797120060,"open":100.5,"high":103,"low":100,"close":101},
+          {"time":1797120120,"open":101,"high":101.5,"low":100.5,"close":101.2}
+        ],
+        "counters": {"appended":0,"updated":0,"merged":2,"inserted":0,"duplicate":0,"dropped":0,"invalid":0},
+        "missingIntervals": 0,
+        "gapRanges": []
+      }
+    },
+    {
+      "name": "a late tick inside the range changes nothing but is counted as merged",
+      "rule": "merged",
+      "timeframe": "1m",
+      "maxCandles": 5000,
+      "history": [
+        {"time":1797120000,"open":100,"high":101,"low":99,"close":100.5},
+        {"time":1797120060,"open":100.5,"high":102,"low":100,"close":101},
+        {"time":1797120120,"open":101,"high":101.5,"low":100.5,"close":101.2}
+      ],
+      "updates": [
+        {"update":{"time":1797120030,"price":100.2},"expect":"merged"}
+      ],
+      "final": {
+        "candles": [
+          {"time":1797120000,"open":100,"high":101,"low":99,"close":100.5},
+          {"time":1797120060,"open":100.5,"high":102,"low":100,"close":101},
+          {"time":1797120120,"open":101,"high":101.5,"low":100.5,"close":101.2}
+        ],
+        "counters": {"appended":0,"updated":0,"merged":1,"inserted":0,"duplicate":0,"dropped":0,"invalid":0},
+        "missingIntervals": 0,
+        "gapRanges": []
+      }
+    },
+    {
+      "name": "a late candle replaces the stored candle",
+      "rule": "merged",
+      "timeframe": "1m",
+      "maxCandles": 5000,
+      "history": [
+        {"time":1797120000,"open":100,"high":101,"low":99,"close":100.5},
+        {"time":1797120060,"open":100.5,"high":102,"low":100,"close":101},
+        {"time":1797120120,"open":101,"high":101.5,"low":100.5,"close":101.2}
+      ],
+      "updates": [
+        {"update":{"time":1797120000,"open":100,"high":101.5,"low":98.5,"close":100.7},"expect":"merged"}
+      ],
+      "final": {
+        "candles": [
+          {"time":1797120000,"open":100,"high":101.5,"low":98.5,"close":100.7},
+          {"time":1797120060,"open":100.5,"high":102,"low":100,"close":101},
+          {"time":1797120120,"open":101,"high":101.5,"low":100.5,"close":101.2}
+        ],
+        "counters": {"appended":0,"updated":0,"merged":1,"inserted":0,"duplicate":0,"dropped":0,"invalid":0},
+        "missingIntervals": 0,
+        "gapRanges": []
+      }
+    },
+    {
+      "name": "ticks arriving in reverse order build the same high and low",
+      "rule": "merged",
+      "timeframe": "1m",
+      "maxCandles": 5000,
+      "history": [],
+      "updates": [
+        {"update":{"time":1797120130,"price":103},"expect":"appended"},
+        {"update":{"time":1797120070,"price":102},"expect":"inserted"},
+        {"update":{"time":1797120010,"price":101},"expect":"inserted"},
+        {"update":{"time":1797120080,"price":99},"expect":"merged"}
+      ],
+      "final": {
+        "candles": [
+          {"time":1797120000,"open":101,"high":101,"low":101,"close":101},
+          {"time":1797120060,"open":102,"high":102,"low":99,"close":99},
+          {"time":1797120120,"open":103,"high":103,"low":103,"close":103}
+        ],
+        "counters": {"appended":1,"updated":0,"merged":1,"inserted":2,"duplicate":0,"dropped":0,"invalid":0},
+        "missingIntervals": 0,
+        "gapRanges": []
+      }
+    },
+    {
+      "name": "a tick 5 minutes later leaves 4 missing intervals",
+      "rule": "gap",
+      "timeframe": "1m",
+      "maxCandles": 5000,
+      "history": [],
+      "updates": [
+        {"update":{"time":1797120010,"price":100},"expect":"appended"},
+        {"update":{"time":1797120310,"price":101},"expect":"appended"}
+      ],
+      "final": {
+        "candles": [
+          {"time":1797120000,"open":100,"high":100,"low":100,"close":100},
+          {"time":1797120300,"open":101,"high":101,"low":101,"close":101}
+        ],
+        "counters": {"appended":2,"updated":0,"merged":0,"inserted":0,"duplicate":0,"dropped":0,"invalid":0},
+        "missingIntervals": 4,
+        "gapRanges": [{"from":1797120060,"to":1797120240}]
+      }
+    },
+    {
+      "name": "history with a hole reports the gap",
+      "rule": "gap",
+      "timeframe": "1m",
+      "maxCandles": 5000,
+      "history": [
+        {"time":1797120000,"open":100,"high":100,"low":100,"close":100},
+        {"time":1797120060,"open":101,"high":101,"low":101,"close":101},
+        {"time":1797120300,"open":102,"high":102,"low":102,"close":102},
+        {"time":1797120360,"open":103,"high":103,"low":103,"close":103}
+      ],
+      "updates": [],
+      "final": {
+        "candles": [
+          {"time":1797120000,"open":100,"high":100,"low":100,"close":100},
+          {"time":1797120060,"open":101,"high":101,"low":101,"close":101},
+          {"time":1797120300,"open":102,"high":102,"low":102,"close":102},
+          {"time":1797120360,"open":103,"high":103,"low":103,"close":103}
+        ],
+        "counters": {"appended":0,"updated":0,"merged":0,"inserted":0,"duplicate":0,"dropped":0,"invalid":0},
+        "missingIntervals": 3,
+        "gapRanges": [{"from":1797120120,"to":1797120240}]
+      }
+    },
+    {
+      "name": "a late tick into a gap inserts a candle in time order",
+      "rule": "inserted",
+      "timeframe": "1m",
+      "maxCandles": 5000,
+      "history": [
+        {"time":1797120000,"open":100,"high":100,"low":100,"close":100},
+        {"time":1797120060,"open":101,"high":101,"low":101,"close":101},
+        {"time":1797120300,"open":102,"high":102,"low":102,"close":102}
+      ],
+      "updates": [
+        {"update":{"time":1797120190,"price":101.5},"expect":"inserted"},
+        {"update":{"time":1797120200,"price":101.7},"expect":"merged"}
+      ],
+      "final": {
+        "candles": [
+          {"time":1797120000,"open":100,"high":100,"low":100,"close":100},
+          {"time":1797120060,"open":101,"high":101,"low":101,"close":101},
+          {"time":1797120180,"open":101.5,"high":101.7,"low":101.5,"close":101.7},
+          {"time":1797120300,"open":102,"high":102,"low":102,"close":102}
+        ],
+        "counters": {"appended":0,"updated":0,"merged":1,"inserted":1,"duplicate":0,"dropped":0,"invalid":0},
+        "missingIntervals": 2,
+        "gapRanges": [{"from":1797120120,"to":1797120120},{"from":1797120240,"to":1797120240}]
+      }
+    },
+    {
+      "name": "a late candle into a gap inserts",
+      "rule": "inserted",
+      "timeframe": "1m",
+      "maxCandles": 5000,
+      "history": [
+        {"time":1797120000,"open":100,"high":100,"low":100,"close":100},
+        {"time":1797120180,"open":102,"high":102,"low":102,"close":102}
+      ],
+      "updates": [
+        {"update":{"time":1797120060,"open":100,"high":100.5,"low":99.5,"close":100.2},"expect":"inserted"},
+        {"update":{"time":1797120120,"open":100.2,"high":101,"low":100,"close":100.9},"expect":"inserted"}
+      ],
+      "final": {
+        "candles": [
+          {"time":1797120000,"open":100,"high":100,"low":100,"close":100},
+          {"time":1797120060,"open":100,"high":100.5,"low":99.5,"close":100.2},
+          {"time":1797120120,"open":100.2,"high":101,"low":100,"close":100.9},
+          {"time":1797120180,"open":102,"high":102,"low":102,"close":102}
+        ],
+        "counters": {"appended":0,"updated":0,"merged":0,"inserted":2,"duplicate":0,"dropped":0,"invalid":0},
+        "missingIntervals": 0,
+        "gapRanges": []
+      }
+    },
+    {
+      "name": "a tick before the first candle inserts while the window is not full",
+      "rule": "inserted",
+      "timeframe": "1m",
+      "maxCandles": 5000,
+      "history": [
+        {"time":1797120300,"open":100,"high":100,"low":100,"close":100},
+        {"time":1797120360,"open":101,"high":101,"low":101,"close":101}
+      ],
+      "updates": [
+        {"update":{"time":1797120070,"price":99},"expect":"inserted"}
+      ],
+      "final": {
+        "candles": [
+          {"time":1797120060,"open":99,"high":99,"low":99,"close":99},
+          {"time":1797120300,"open":100,"high":100,"low":100,"close":100},
+          {"time":1797120360,"open":101,"high":101,"low":101,"close":101}
+        ],
+        "counters": {"appended":0,"updated":0,"merged":0,"inserted":1,"duplicate":0,"dropped":0,"invalid":0},
+        "missingIntervals": 3,
+        "gapRanges": [{"from":1797120120,"to":1797120240}]
+      }
+    },
+    {
+      "name": "two gaps are reported as two ranges",
+      "rule": "gap",
+      "timeframe": "1m",
+      "maxCandles": 5000,
+      "history": [
+        {"time":1797120000,"open":100,"high":100,"low":100,"close":100},
+        {"time":1797120120,"open":101,"high":101,"low":101,"close":101},
+        {"time":1797120180,"open":101,"high":101,"low":101,"close":101},
+        {"time":1797120420,"open":102,"high":102,"low":102,"close":102}
+      ],
+      "updates": [],
+      "final": {
+        "candles": [
+          {"time":1797120000,"open":100,"high":100,"low":100,"close":100},
+          {"time":1797120120,"open":101,"high":101,"low":101,"close":101},
+          {"time":1797120180,"open":101,"high":101,"low":101,"close":101},
+          {"time":1797120420,"open":102,"high":102,"low":102,"close":102}
+        ],
+        "counters": {"appended":0,"updated":0,"merged":0,"inserted":0,"duplicate":0,"dropped":0,"invalid":0},
+        "missingIntervals": 4,
+        "gapRanges": [{"from":1797120060,"to":1797120060},{"from":1797120240,"to":1797120360}]
+      }
+    },
+    {
+      "name": "a full window removes the oldest candle",
+      "rule": "window",
+      "timeframe": "1m",
+      "maxCandles": 3,
+      "history": [
+        {"time":1797120000,"open":100,"high":101,"low":99,"close":100.5},
+        {"time":1797120060,"open":100.5,"high":102,"low":100,"close":101},
+        {"time":1797120120,"open":101,"high":101.5,"low":100.5,"close":101.2}
+      ],
+      "updates": [
+        {"update":{"time":1797120185,"price":101.4},"expect":"appended"},
+        {"update":{"time":1797120245,"price":101.6},"expect":"appended"}
+      ],
+      "final": {
+        "candles": [
+          {"time":1797120120,"open":101,"high":101.5,"low":100.5,"close":101.2},
+          {"time":1797120180,"open":101.4,"high":101.4,"low":101.4,"close":101.4},
+          {"time":1797120240,"open":101.6,"high":101.6,"low":101.6,"close":101.6}
+        ],
+        "counters": {"appended":2,"updated":0,"merged":0,"inserted":0,"duplicate":0,"dropped":0,"invalid":0},
+        "missingIntervals": 0,
+        "gapRanges": []
+      }
+    },
+    {
+      "name": "a tick older than a full window is dropped",
+      "rule": "dropped",
+      "timeframe": "1m",
+      "maxCandles": 3,
+      "history": [
+        {"time":1797120000,"open":100,"high":101,"low":99,"close":100.5},
+        {"time":1797120060,"open":100.5,"high":102,"low":100,"close":101},
+        {"time":1797120120,"open":101,"high":101.5,"low":100.5,"close":101.2}
+      ],
+      "updates": [
+        {"update":{"time":1797120185,"price":101.4},"expect":"appended"},
+        {"update":{"time":1797120030,"price":50},"expect":"dropped"},
+        {"update":{"time":1797120090,"price":102.5},"expect":"merged"}
+      ],
+      "final": {
+        "candles": [
+          {"time":1797120060,"open":100.5,"high":102.5,"low":100,"close":101},
+          {"time":1797120120,"open":101,"high":101.5,"low":100.5,"close":101.2},
+          {"time":1797120180,"open":101.4,"high":101.4,"low":101.4,"close":101.4}
+        ],
+        "counters": {"appended":1,"updated":0,"merged":1,"inserted":0,"duplicate":0,"dropped":1,"invalid":0},
+        "missingIntervals": 0,
+        "gapRanges": []
+      }
+    },
+    {
+      "name": "a candle older than a full window is dropped",
+      "rule": "dropped",
+      "timeframe": "1m",
+      "maxCandles": 3,
+      "history": [
+        {"time":1797120000,"open":100,"high":101,"low":99,"close":100.5},
+        {"time":1797120060,"open":100.5,"high":102,"low":100,"close":101},
+        {"time":1797120120,"open":101,"high":101.5,"low":100.5,"close":101.2}
+      ],
+      "updates": [
+        {"update":{"time":1797120180,"open":101.2,"high":101.2,"low":101.2,"close":101.2},"expect":"appended"},
+        {"update":{"time":1797120000,"open":1,"high":2,"low":0.5,"close":1.5},"expect":"dropped"}
+      ],
+      "final": {
+        "candles": [
+          {"time":1797120060,"open":100.5,"high":102,"low":100,"close":101},
+          {"time":1797120120,"open":101,"high":101.5,"low":100.5,"close":101.2},
+          {"time":1797120180,"open":101.2,"high":101.2,"low":101.2,"close":101.2}
+        ],
+        "counters": {"appended":1,"updated":0,"merged":0,"inserted":0,"duplicate":0,"dropped":1,"invalid":0},
+        "missingIntervals": 0,
+        "gapRanges": []
+      }
+    },
+    {
+      "name": "history longer than the window keeps the newest",
+      "rule": "window",
+      "timeframe": "1m",
+      "maxCandles": 2,
+      "history": [
+        {"time":1797120000,"open":100,"high":101,"low":99,"close":100.5},
+        {"time":1797120060,"open":100.5,"high":102,"low":100,"close":101},
+        {"time":1797120120,"open":101,"high":101.5,"low":100.5,"close":101.2}
+      ],
+      "updates": [
+        {"update":{"time":1797120010,"price":100},"expect":"dropped"}
+      ],
+      "final": {
+        "candles": [
+          {"time":1797120060,"open":100.5,"high":102,"low":100,"close":101},
+          {"time":1797120120,"open":101,"high":101.5,"low":100.5,"close":101.2}
+        ],
+        "counters": {"appended":0,"updated":0,"merged":0,"inserted":0,"duplicate":0,"dropped":1,"invalid":0},
+        "missingIntervals": 0,
+        "gapRanges": []
+      }
+    },
+    {
+      "name": "NaN, Infinity and missing values are invalid",
+      "rule": "invalid",
+      "timeframe": "1m",
+      "maxCandles": 5000,
+      "history": [
+        {"time":1797120000,"open":100,"high":101,"low":99,"close":100.5},
+        {"time":1797120060,"open":100.5,"high":102,"low":100,"close":101},
+        {"time":1797120120,"open":101,"high":101.5,"low":100.5,"close":101.2}
+      ],
+      "updates": [
+        {"update":{"time":"NaN","price":100},"expect":"invalid"},
+        {"update":{"time":1797120130,"price":"NaN"},"expect":"invalid"},
+        {"update":{"time":1797120130,"price":"Infinity"},"expect":"invalid"},
+        {"update":{"time":"-Infinity","price":100},"expect":"invalid"},
+        {"update":{"time":1797120130},"expect":"invalid"}
+      ],
+      "final": {
+        "candles": [
+          {"time":1797120000,"open":100,"high":101,"low":99,"close":100.5},
+          {"time":1797120060,"open":100.5,"high":102,"low":100,"close":101},
+          {"time":1797120120,"open":101,"high":101.5,"low":100.5,"close":101.2}
+        ],
+        "counters": {"appended":0,"updated":0,"merged":0,"inserted":0,"duplicate":0,"dropped":0,"invalid":5},
+        "missingIntervals": 0,
+        "gapRanges": []
+      }
+    },
+    {
+      "name": "a candle with a non-finite price is invalid",
+      "rule": "invalid",
+      "timeframe": "1m",
+      "maxCandles": 5000,
+      "history": [
+        {"time":1797120000,"open":100,"high":101,"low":99,"close":100.5},
+        {"time":1797120060,"open":100.5,"high":102,"low":100,"close":101},
+        {"time":1797120120,"open":101,"high":101.5,"low":100.5,"close":101.2}
+      ],
+      "updates": [
+        {"update":{"time":1797120180,"open":101,"high":"NaN","low":100,"close":101},"expect":"invalid"},
+        {"update":{"time":1797120180,"open":101,"high":102,"low":100,"close":"Infinity"},"expect":"invalid"}
+      ],
+      "final": {
+        "candles": [
+          {"time":1797120000,"open":100,"high":101,"low":99,"close":100.5},
+          {"time":1797120060,"open":100.5,"high":102,"low":100,"close":101},
+          {"time":1797120120,"open":101,"high":101.5,"low":100.5,"close":101.2}
+        ],
+        "counters": {"appended":0,"updated":0,"merged":0,"inserted":0,"duplicate":0,"dropped":0,"invalid":2},
+        "missingIntervals": 0,
+        "gapRanges": []
+      }
+    },
+    {
+      "name": "a millisecond timestamp is after 2100: invalid",
+      "rule": "2100",
+      "timeframe": "1m",
+      "maxCandles": 5000,
+      "history": [
+        {"time":1797120000,"open":100,"high":101,"low":99,"close":100.5},
+        {"time":1797120060,"open":100.5,"high":102,"low":100,"close":101},
+        {"time":1797120120,"open":101,"high":101.5,"low":100.5,"close":101.2}
+      ],
+      "updates": [
+        {"update":{"time":1797120130000,"price":101},"expect":"invalid"},
+        {"update":{"time":1797120130,"price":101.3},"expect":"updated"}
+      ],
+      "final": {
+        "candles": [
+          {"time":1797120000,"open":100,"high":101,"low":99,"close":100.5},
+          {"time":1797120060,"open":100.5,"high":102,"low":100,"close":101},
+          {"time":1797120120,"open":101,"high":101.5,"low":100.5,"close":101.3}
+        ],
+        "counters": {"appended":0,"updated":1,"merged":0,"inserted":0,"duplicate":0,"dropped":0,"invalid":1},
+        "missingIntervals": 0,
+        "gapRanges": []
+      }
+    },
+    {
+      "name": "the 2100 cap: the last second of 2099 is valid, the first of 2100 is not",
+      "rule": "2100",
+      "timeframe": "1m",
+      "maxCandles": 5000,
+      "history": [],
+      "updates": [
+        {"update":{"time":4102444799,"price":100},"expect":"appended"},
+        {"update":{"time":4102444800,"price":100},"expect":"invalid"},
+        {"update":{"time":4102444801,"price":100},"expect":"invalid"}
+      ],
+      "final": {
+        "candles": [
+          {"time":4102444740,"open":100,"high":100,"low":100,"close":100}
+        ],
+        "counters": {"appended":1,"updated":0,"merged":0,"inserted":0,"duplicate":0,"dropped":0,"invalid":2},
+        "missingIntervals": 0,
+        "gapRanges": []
+      }
+    },
+    {
+      "name": "invalid candles in history are left out and counted",
+      "rule": "invalid",
+      "timeframe": "1m",
+      "maxCandles": 5000,
+      "history": [
+        {"time":1797120000,"open":100,"high":100,"low":100,"close":100},
+        {"time":1797120060000,"open":1,"high":1,"low":1,"close":1},
+        {"time":1797120120,"open":"NaN","high":1,"low":1,"close":1},
+        {"time":1797120180,"open":101,"high":101,"low":101,"close":101}
+      ],
+      "updates": [],
+      "final": {
+        "candles": [
+          {"time":1797120000,"open":100,"high":100,"low":100,"close":100},
+          {"time":1797120180,"open":101,"high":101,"low":101,"close":101}
+        ],
+        "counters": {"appended":0,"updated":0,"merged":0,"inserted":0,"duplicate":0,"dropped":0,"invalid":2},
+        "missingIntervals": 2,
+        "gapRanges": [{"from":1797120060,"to":1797120120}]
+      }
+    },
+    {
+      "name": "an invalid update changes nothing else",
+      "rule": "invalid",
+      "timeframe": "1m",
+      "maxCandles": 5000,
+      "history": [],
+      "updates": [
+        {"update":{"time":"NaN","price":"NaN"},"expect":"invalid"},
+        {"update":{"time":1797120005,"price":100},"expect":"appended"},
+        {"update":{"time":1797120005,"price":100},"expect":"duplicate"}
+      ],
+      "final": {
+        "candles": [
+          {"time":1797120000,"open":100,"high":100,"low":100,"close":100}
+        ],
+        "counters": {"appended":1,"updated":0,"merged":0,"inserted":0,"duplicate":1,"dropped":0,"invalid":1},
+        "missingIntervals": 0,
+        "gapRanges": []
+      }
+    },
+    {
+      "name": "5m: 1-minute ticks build the current 5-minute candle",
+      "rule": "timeframe",
+      "timeframe": "5m",
+      "maxCandles": 5000,
+      "history": [],
+      "updates": [
+        {"update":{"time":1797120010,"price":100},"expect":"appended"},
+        {"update":{"time":1797120070,"price":102},"expect":"appended"},
+        {"update":{"time":1797120130,"price":99},"expect":"appended"},
+        {"update":{"time":1797120299,"price":101},"expect":"appended"},
+        {"update":{"time":1797120300,"price":101.5},"expect":"appended"}
+      ],
+      "final": {
+        "candles": [
+          {"time":1797120000,"open":100,"high":102,"low":99,"close":101},
+          {"time":1797120300,"open":101.5,"high":101.5,"low":101.5,"close":101.5}
+        ],
+        "counters": {"appended":5,"updated":0,"merged":0,"inserted":0,"duplicate":0,"dropped":0,"invalid":0},
+        "missingIntervals": 0,
+        "gapRanges": []
+      }
+    },
+    {
+      "name": "5m: the live candle is history's open with the minutes inside it",
+      "rule": "timeframe",
+      "timeframe": "5m",
+      "maxCandles": 5000,
+      "history": [
+        {"time":1797120000,"open":100,"high":101,"low":99,"close":100.5},
+        {"time":1797120300,"open":100.5,"high":100.8,"low":100.4,"close":100.6}
+      ],
+      "updates": [
+        {"update":{"time":1797120370,"price":102},"expect":"appended"},
+        {"update":{"time":1797120380,"price":100},"expect":"updated"},
+        {"update":{"time":1797120430,"price":101},"expect":"appended"}
+      ],
+      "final": {
+        "candles": [
+          {"time":1797120000,"open":100,"high":101,"low":99,"close":100.5},
+          {"time":1797120300,"open":100.5,"high":102,"low":100,"close":101}
+        ],
+        "counters": {"appended":2,"updated":1,"merged":0,"inserted":0,"duplicate":0,"dropped":0,"invalid":0},
+        "missingIntervals": 0,
+        "gapRanges": []
+      }
+    },
+    {
+      "name": "1h: an update two hours later leaves a missing hour",
+      "rule": "timeframe",
+      "timeframe": "1h",
+      "maxCandles": 5000,
+      "history": [
+        {"time":1797120000,"open":100,"high":101,"low":99,"close":100.5}
+      ],
+      "updates": [
+        {"update":{"time":1797127230,"price":101},"expect":"appended"}
+      ],
+      "final": {
+        "candles": [
+          {"time":1797120000,"open":100,"high":101,"low":99,"close":100.5},
+          {"time":1797127200,"open":101,"high":101,"low":101,"close":101}
+        ],
+        "counters": {"appended":1,"updated":0,"merged":0,"inserted":0,"duplicate":0,"dropped":0,"invalid":0},
+        "missingIntervals": 1,
+        "gapRanges": [{"from":1797123600,"to":1797123600}]
+      }
+    }
+  ]
+}

@@ -349,6 +349,13 @@ export class ChartCore {
   }
 
   // A copy of the chart's state. It holds no candles except the last one.
+  getCandles(id: string): Candle[] {
+    const k = this.#series.get(id)?.shown;
+    const out: Candle[] = [];
+    if (k) for (let i = 0; i < k.length; i++) out.push(k.get(i));
+    return out;
+  }
+
   getState(): ChartState {
     const series: Record<string, ChartState['series'][string]> = {};
     for (const [id, s] of this.#series) {
