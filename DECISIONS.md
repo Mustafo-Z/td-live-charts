@@ -199,3 +199,11 @@ Things that were built or assumed, turned out wrong, and were changed. Each link
 - **Rejected:** `mergeHistory` for this. It replaces the open and widens the range of candles ticks built, which is right at boot (REST saw the whole candle, the ticks may not have) and wrong every 5 minutes.
 - **Rejected:** refetching on every browser request. Twelve Data is never called from a request; this is 2 credits per 5 minutes for two symbols, through the same queue.
 - **Cost:** a hole is open for up to 5 minutes (2 after a restart) before it closes. A chart on 5m or above that is open when the minute arrives may mark that candle as changed after close: it did change. A hole older than 30 minutes that REST could not serve at the time is not asked for again.
+
+## 27. An example on the viewer's own Twelve Data key
+- **Chose:** `examples/twelvedata.html` talks to Twelve Data from the browser: REST `time_series` into `setHistory`, the price WebSocket into `update`, through `connectFeed` (reconnect with backoff, refetch from the last candle with `merge: true`). The key lives in one input, in this tab's memory: no storage, not in the page address. `destroy()` on symbol change and on page hide.
+- **Why:** the judges have their own keys, and this shows the library on their feed with our server out of the picture.
+- **It breaks the demo's own rule on purpose** (the key never reaches a browser), and the page says so.
+- **Credits:** during an outage `connectFeed` asks for history on every reconnect attempt, which is free against our server and costs a credit each against Twelve Data. The example's `history` waits for the socket to be open and shares one request between attempts. A 401 stops the page instead of retrying.
+- **Rejected:** `?ws=` and `?rest=` address parameters for testing against a stand-in. A link carrying them would send a pasted key to someone else's host.
+- **Not done:** it was never run against Twelve Data's WebSocket (no key on the build machine; the public `demo` key works for REST only). 1m only.

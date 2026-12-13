@@ -1,0 +1,149 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>td-live-charts: your own Twelve Data key</title>
+<!-- The library wired straight to Twelve Data from the browser: REST time_series
+     for history, the price WebSocket for live ticks. Nothing goes through our
+     server; open the Network tab and see. -->
+<style>
+  html, body { height: 100%; margin: 0; }
+  body { display: flex; flex-direction: column; background: #0b0e14; color: #c9d1d9; font: 13px/1.45 system-ui, sans-serif; }
+  header { padding: 10px 12px 8px; border-bottom: 1px solid #1c2330; }
+  h1 { font-size: 15px; margin: 0 0 6px; color: #e6edf3; }
+  form { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  input, select, button { font: inherit; color: #e6edf3; background: #151b26; border: 1px solid #263042; border-radius: 4px; padding: 6px 8px; min-height: 32px; box-sizing: border-box; }
+  input { flex: 1 1 220px; min-width: 0; font-family: ui-monospace, monospace; }
+  button { cursor: pointer; }
+  button:hover { background: #1c2533; }
+  :focus-visible { outline: 2px solid #58a6ff; outline-offset: 1px; }
+  #warn { margin: 6px 0 0; color: #d29922; }
+  #status { margin: 4px 0 0; color: #8b949e; min-height: 1.45em; }
+  #status.error { color: #f85149; }
+  #status.ok { color: #3fb950; }
+  #chart { flex: 1; min-height: 240px; }
+  a { color: #58a6ff; }
+</style>
+<header>
+  <h1>Your own Twelve Data key</h1>
+  <form id="form" autocomplete="off">
+    <input id="key" type="password" placeholder="Twelve Data API key" aria-label="Twelve Data API key" autocomplete="off" spellcheck="false" required>
+    <select id="symbol" aria-label="Symbol">
+      <option>BTC/USD</option>
+      <option>ETH/USD</option>
+      <option>EUR/USD</option>
+    </select>
+    <button id="connect">Connect</button>
+  </form>
+  <p id="warn">Your key is visible to anyone who can open this tab's devtools. In production, keep it on a server, as <a href="../">the demo</a> does.</p>
+  <p id="status" role="status">Enter a key and press Connect. The key stays in this tab's memory: it is not saved and not put in the page address.</p>
+</header>
+<div id="chart"></div>
+<script src="../tdcharts.js"></script>
+<script>
+  const REST = 'https://api.twelvedata.com/time_series';
+  const WS = 'wss://ws.twelvedata.com/v1/quotes/price';
+  const $ = (id) => document.getElementById(id);
+
+  let chart = null; // one chart at a time; destroy() also closes its feed
+  let beat = 0; // Twelve Data's socket wants a heartbeat message every 10 s
+  let ticks = 0;
+  let socket = 'connecting';
+  let problem = '';
+
+  function say() {
+    const s = chart?.getState().series[$('symbol').value];
+    if (!chart) { $('status').textContent = problem; $('status').className = 'error'; return; }
+    const parts = [
+      problem || { connecting: 'Connecting to Twelve Data...', open: 'Live from Twelve Data, your key', reconnecting: 'Connection lost, reconnecting...', closed: 'Closed' }[socket],
+      s ? `${s.candles} candles` : 'no history yet',
+      `${ticks} live ticks`,
+    ];
+    if (s) parts.push(`${s.gaps.count} missing minutes`, `${s.counters.duplicate} duplicates ignored`);
+    $('status').textContent = parts.join(' · ');
+    $('status').className = problem ? 'error' : socket === 'open' && s ? 'ok' : '';
+  }
+
+  // REST history -> candles. Twelve Data answers newest first unless asked, and
+  // its datetime is a string in the timezone asked for: UTC here, so it parses as ...Z.
+  // `since` is set on the refetch after a reconnect: only the minutes from there on.
+  async function history(key, symbol, since) {
+    const outputsize = since ? Math.min(500, Math.max(2, Math.ceil((Date.now() / 1000 - since) / 60) + 2)) : 500;
+    const url = `${REST}?${new URLSearchParams({ symbol, interval: '1min', outputsize, timezone: 'UTC', order: 'asc', apikey: key })}`;
+    const body = await (await fetch(url)).json();
+    if (body.status === 'error') throw Object.assign(new Error(body.message.split('. ')[0].replaceAll('*', '')), { code: body.code });
+    return body.values
+      .map((v) => ({ time: Date.parse(v.datetime.replace(' ', 'T') + 'Z') / 1000, open: +v.open, high: +v.high, low: +v.low, close: +v.close }))
+      .filter((c) => !since || c.time >= since);
+  }
+
+  function disconnect() {
+    clearInterval(beat);
+    chart?.destroy(); // removes the canvas, every listener and timer, and closes the socket
+    chart = null;
+  }
+
+  function connect() {
+    const key = $('key').value.trim();
+    const symbol = $('symbol').value;
+    disconnect();
+    if (!key) return;
+    ticks = 0;
+    socket = 'connecting';
+    problem = '';
+
+    let isOpen = () => {};
+    let opened = new Promise((r) => (isOpen = r)); // resolves when the socket is open
+    let refetch = null;
+    const mine = (chart = TDCharts.createChart($('chart'), { timeframe: '1m' }));
+    chart.setSeries(symbol, { type: 'candles', label: symbol });
+    for (const event of ['update', 'history', 'gap']) chart.on(event, say);
+
+    TDCharts.connectFeed(chart, {
+      url: `${WS}?apikey=${encodeURIComponent(key)}`,
+      seriesId: symbol,
+      // Called on connect, and after every reconnect with since = the last candle:
+      // connectFeed then applies the answer with setHistory(..., { merge: true }).
+      // A refetch waits for the socket to be open again, and attempts share one
+      // request, so an outage does not spend your key's credits on retries.
+      history: (timeframe, since) => {
+        if (since && refetch) return refetch;
+        const request = (since ? opened : Promise.resolve()).then(() => history(key, symbol, since)).then(
+          (candles) => { if (chart === mine) { problem = ''; setTimeout(say); } return candles; },
+          (e) => {
+            if (chart !== mine) throw e;
+            problem = 'History: ' + e.message;
+            if (e.code === 401) { disconnect(); problem += '. Check the key and press Connect.'; } // a wrong key will not get better by retrying
+            say();
+            throw e;
+          });
+        if (since) { refetch = request; const done = () => { if (refetch === request) refetch = null; }; request.then(done, done); }
+        return request;
+      },
+      onOpen: (send) => {
+        isOpen();
+        send({ action: 'subscribe', params: { symbols: symbol } });
+        clearInterval(beat);
+        beat = setInterval(() => { try { send({ action: 'heartbeat' }); } catch {} }, 10000);
+      },
+      // The whole mapping: one "price" event is one update. The chart builds the candles.
+      parse: (m) => {
+        if (m.event === 'price' && m.symbol === symbol) { ticks++; return { time: m.timestamp, price: m.price }; }
+        if (m.event === 'subscribe-status' && m.status !== 'ok') { problem = `Twelve Data would not subscribe ${symbol} on this key`; say(); }
+        else if (m.status === 'error') { problem = 'Twelve Data: ' + (m.message ?? 'error'); say(); }
+      },
+      serverTimeoutMs: 30000, // three missed heartbeat answers: reopen. Backoff 0.5 s to 10 s is connectFeed's.
+      onStatus: (s) => {
+        if (chart !== mine) return;
+        if (s === 'reconnecting' && socket === 'open') opened = new Promise((r) => (isOpen = r));
+        socket = s;
+        say();
+      },
+    });
+    say();
+  }
+
+  $('form').addEventListener('submit', (e) => { e.preventDefault(); connect(); });
+  $('symbol').addEventListener('change', connect); // destroy() the old chart, then a new one
+  // Leaving the page (or the phone putting it away): destroy, so no socket stays open on your key.
+  addEventListener('pagehide', () => { if (chart) { disconnect(); socket = 'closed'; problem = 'Closed when the page was hidden. Press Connect to start again.'; say(); } });
+</script>

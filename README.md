@@ -13,7 +13,8 @@ feeds the demo.
 - **Live demo:** https://tdcharts.mziyo.com (BTC/USD, pill says LIVE, REPLAY or SIM)
 - **Test harness:** https://tdcharts.mziyo.com/examples/harness.html?run=1 (runs 10 checks through the public API and prints expected, got and PASS or FAIL for each; then one button per failure to try by hand)
 - **Embedded views:** https://tdcharts.mziyo.com/examples/embed.html (in page content, and in a resizable iframe the way a WebView hosts a page)
-- **Why each choice:** [DECISIONS.md](DECISIONS.md) (26 entries, each with what was rejected, and a [list of what didn't work](DECISIONS.md#what-didnt-work) at the top). Research: [RESEARCH.md](RESEARCH.md). Brief: [BRIEF.md](BRIEF.md).
+- **Your own Twelve Data key:** https://tdcharts.mziyo.com/examples/twelvedata.html (the library wired straight to Twelve Data's REST and WebSocket from the browser; our server is not involved)
+- **Why each choice:** [DECISIONS.md](DECISIONS.md) (27 entries, each with what was rejected, and a [list of what didn't work](DECISIONS.md#what-didnt-work) at the top). Research: [RESEARCH.md](RESEARCH.md). Brief: [BRIEF.md](BRIEF.md).
 
 <p>
   <img src="docs/img/gap-and-ghost.png" alt="Test harness: a revised candle keeps a dashed outline of what it first showed, and five minutes without data stay on the axis, hatched" width="41%">
@@ -66,6 +67,22 @@ A full typed example with the feed adapter and the headless chart is
 > - **0 late ticks and 0 ticks older than the kept window.** No tick carried an earlier timestamp than the one before it for its symbol.
 > - **A minute our server misses is in Twelve Data's REST history.** A restart or a dropped connection costs the minutes it lasts. The server asks REST for the last 30 one-minute bars 2 minutes after boot, after every reconnect and every 5 minutes, and puts a bar only where it has no candle; `/api/health` counts them as `gaps_filled_from_rest`. What stays hatched is a minute REST does not have either.
 > - **Longest silence: between 8.7 and 10.5 s.** 8.7 s is the largest silence a heartbeat reported; heartbeats are 2 s apart, so the true figure can be up to 2 s more. It is why `STALE` waits 15 s (decision [17](DECISIONS.md#17-stale-means-the-upstream-is-silent-reconnecting-means-the-server-is)).
+
+## Straight from Twelve Data
+
+`time_series` maps to `setHistory`, and one `price` event from the WebSocket is one `update`. The chart builds the candles.
+
+```js
+const chart = TDCharts.createChart(el, { timeframe: '1m' });
+chart.setSeries('BTC/USD', { type: 'candles' });
+const rest = await (await fetch(`https://api.twelvedata.com/time_series?symbol=BTC/USD&interval=1min&outputsize=500&timezone=UTC&order=asc&apikey=${key}`)).json();
+chart.setHistory('BTC/USD', rest.values.map((v) => ({ time: Date.parse(v.datetime.replace(' ', 'T') + 'Z') / 1000, open: +v.open, high: +v.high, low: +v.low, close: +v.close })));
+const ws = new WebSocket(`wss://ws.twelvedata.com/v1/quotes/price?apikey=${key}`);
+ws.onopen = () => ws.send(JSON.stringify({ action: 'subscribe', params: { symbols: 'BTC/USD' } }));
+ws.onmessage = (e) => { const m = JSON.parse(e.data); if (m.event === 'price') chart.update(m.symbol, { time: m.timestamp, price: m.price }); };
+```
+
+[examples/twelvedata.html](examples/twelvedata.html) ([open it](https://tdcharts.mziyo.com/examples/twelvedata.html)) is this with your own key, plus what a real page needs: `connectFeed` for reconnect with backoff, a refetch from the last candle with `merge: true` after each reconnect, the 10-second heartbeat Twelve Data's socket expects, and `destroy()` on symbol change and when the page is hidden. The key is in the browser there, so it is for trying things out; the demo keeps its key on the server.
 
 ## Wire it into your own test harness
 
@@ -322,6 +339,7 @@ production caches `.js` and `.css` for 4 hours.
 - **During a replay fallback, timeframes above 1m show synthetic history** before the replayed minutes. The pill says REPLAY throughout.
 - **A late tick repeated exactly** is counted as `merged`, not `duplicate`.
 - **UTC only.** No time-zone setting, no indicators, no drawing tools, no multiple panes: left out on purpose, [decision 14](DECISIONS.md#14-left-out).
+- **The own-key example was not run against Twelve Data's WebSocket.** Its history was tested against the real REST API with Twelve Data's public `demo` key, which the WebSocket refuses. Live ticks, the reconnect and the refetch were tested against a local stand-in that speaks the same messages (`subscribe`, `subscribe-status`, `price`, `heartbeat`). It shows 1m only.
 - **Not published to npm.** Use `dist/lib` or the single file.
 - **The Dart port is the data layer only:** [ports/dart](ports/dart) has the store, the update rules and the timeframe aggregation, and passes the 42 shared cases with `dart test`. The view, scales, scene and painter are not ported; for those, [docs/PORTING.md](docs/PORTING.md) is a guide, not code. No Flutter widget was built.
 
