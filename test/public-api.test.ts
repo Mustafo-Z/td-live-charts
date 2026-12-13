@@ -196,3 +196,31 @@ test('scrollTo puts a time in the middle of the plot, and stops at the loaded ca
   chart.destroy();
   chart.scrollTo(T0);
 });
+
+test('older history merged behind what is loaded: the view, the scale and the candles already there do not change', () => {
+  const T0 = 1_797_120_000;
+  const candle = (i: number) => ({ time: T0 + i * 60, open: 100 + (i % 7), high: 108 + (i % 7), low: 99, close: 101 + (i % 5) });
+  const all = Array.from({ length: 5000 }, (_, i) => candle(i));
+  for (const panned of [false, true]) {
+    const chart = createHeadlessChart();
+    chart.setSeries('p');
+    chart.setHistory('p', all.slice(3500));
+    chart.resize(800, 400);
+    chart.buildScene(800, 400);
+    if (panned) { chart.zoomBy(0.5, 300); chart.panBy(400); }
+    const snap = () => { const sc = chart.buildScene(800, 400), s = chart.getState(); return { range: s.visibleRange, spacing: s.barSpacing, following: s.following, plot: sc.plotWidth, min: sc.range.min, max: sc.range.max }; };
+    const before = snap();
+    const newest = chart.getCandles('p').slice(-1500);
+
+    assert.equal(chart.setHistory('p', all.slice(0, 3500), { merge: true }), true);
+    assert.deepEqual(snap(), before);
+    const after = chart.getCandles('p');
+    assert.equal(after.length, 5000);
+    assert.deepEqual(after, all);
+    assert.deepEqual(after.slice(-1500), newest);
+    const s = chart.getState();
+    assert.equal(s.series.p.counters.inserted, 3500);
+    assert.equal(s.integrity.gaps, 0);
+    assert.equal(s.integrity.revisions, 0, 'history behind the first candle is not a revision');
+  }
+});

@@ -157,12 +157,14 @@ async function heal(): Promise<void> {
   }
 }
 
-// REST history, once at boot, 1min first because it is the default view.
+// REST history, once at boot, 1min first because it is the default view. 5,000
+// candles per interval: Twelve Data's maximum for one call (one credit whatever
+// the size), and what the store and a chart keep. The gap heal asks for 30.
 async function backfill(): Promise<void> {
   for (const interval of Object.keys(INTERVALS)) {
     for (const symbol of SYMBOLS) {
       try {
-        const bars = await rest.timeSeries(symbol, interval, interval === '1min' ? 1000 : 500);
+        const bars = await rest.timeSeries(symbol, interval, 5000);
         store.mergeHistory(symbol, interval, bars);
         console.log(`[backfill] ${symbol} ${interval}: ${bars.length} candles`);
       } catch (e) {
@@ -177,7 +179,7 @@ async function localHistory(source: Feed): Promise<void> {
   await ingest(source.history!());
   for (const symbol of SYMBOLS) {
     for (const [interval, seconds] of Object.entries(INTERVALS)) {
-      const first = store.get(symbol, interval, 3000)[0];
+      const first = store.get(symbol, interval, 5000)[0];
       if (first && interval !== '1min') store.mergeHistory(symbol, interval, syntheticBars(first, seconds, 600));
     }
   }

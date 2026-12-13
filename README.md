@@ -235,9 +235,9 @@ and press **Send a late tick**, **Skip 5 minutes**, **Pause the feed**, **Open a
 Size, measured by `npm run size` (minified, gzip level 9):
 
 ```
-lib/core (no DOM: data, scales, scene)    11.2 kB gzipped  (30.3 kB minified)
-whole library (core + canvas + feed)      14.4 kB gzipped  (38.1 kB minified)
-dist/tdcharts.js (IIFE, one <script>)     14.7 kB gzipped  (38.6 kB minified)
+lib/core (no DOM: data, scales, scene)    11.3 kB gzipped  (30.5 kB minified)
+whole library (core + canvas + feed)      14.5 kB gzipped  (38.3 kB minified)
+dist/tdcharts.js (IIFE, one <script>)     14.7 kB gzipped  (38.8 kB minified)
 runtime dependencies: 0
 ```
 
@@ -262,13 +262,13 @@ Anything sent to a browser can be read by the person using it, in the network
 tab or with a debugger. No client-side code can prevent that, and this library
 does not claim to. What it does do:
 
-- **Only what the view needs.** The demo requests one timeframe at a time, at most 1,500 candles: the one shown, or the one whose button the pointer is on. A timeframe visited in the last 2 minutes is shown from memory and then refreshed from its last candle on; X-ray requests the minutes of one candle. A frame draws only the visible slots (about 700 commands for 5,000 candles of history).
+- **Only what the chart can hold.** The demo requests one timeframe at a time: the one shown, or the one whose button the pointer is on. It asks for 1,500 candles first, then for the older ones behind them, up to the chart's cap of 5,000. A timeframe visited in the last 2 minutes is shown from memory and then refreshed from its last candle on; X-ray requests the minutes of one candle. A frame draws only the visible slots (about 700 commands for 5,000 candles of history).
 - **No globals.** The script-tag build puts the `TDCharts` functions on `window` and nothing else. Series live in closures: the object `createChart` returns has no property that leads to the candle arrays. `getCandles()` returns a copy, new objects on every call, so changing what it returns changes nothing in the chart. (`?debug=1` on the demo page puts the chart object, not the data, on `window.__chart` for test scripts.)
 - **No DOM storage.** One canvas, no data attributes, no hidden nodes, no `localStorage`.
 - **State, not data.** `getState()` returns counters, the view and the last candle. Events carry the one candle they are about.
 - **Bounded.** Candles per series and timeframe are capped (`maxCandles`), the revision log at 500; older entries are dropped and counted.
 - **No third-party code.** The library and the demo page load nothing from another origin and send nothing anywhere but the demo server. The demo host sits behind Cloudflare, which can inject its own scripts into HTML (`static.cloudflareinsights.com/beacon.min.js`, `/cdn-cgi/rum`, `/cdn-cgi/challenge-platform`). The server now sends `Cache-Control: no-cache, no-transform` on HTML, and after that I found none of them in the served HTML or in Chrome's request log on the main page and the harness. That is the CDN's choice per zone and per visitor, not something the origin controls: if you see them, they are the host's, not the library's, and any listeners or timers they add are not the chart's. The harness counts only registrations made from `tdcharts.js`.
-- **The key stays on the server.** The browser never talks to Twelve Data. The server's API serves only what it holds in memory (3,000 candles per interval).
+- **The key stays on the server.** The browser never talks to Twelve Data. The server's API serves only what it holds in memory (5,000 candles per interval).
 
 ## Speed, measured
 
@@ -344,6 +344,7 @@ production caches `.js` and `.css` for 4 hours.
 - **A late tick repeated exactly** is counted as `merged`, not `duplicate`.
 - **UTC only.** No time-zone setting, no indicators, no drawing tools, no multiple panes: left out on purpose, [decision 14](DECISIONS.md#14-left-out).
 - **The own-key example was not run against Twelve Data's WebSocket.** Its history was tested against the real REST API with Twelve Data's public `demo` key, which the WebSocket refuses. Live ticks, the reconnect and the refetch were tested against a local stand-in that speaks the same messages (`subscribe`, `subscribe-status`, `price`, `heartbeat`). It shows 1m only.
+- **No paging past 5,000 candles per timeframe.** That is the memory bound (`maxCandles`, and what the server keeps). Scrolling further back would need `end_date` paging against Twelve Data.
 - **Not published to npm.** Use `dist/lib` or the single file.
 - **The Dart port is the data layer only:** [ports/dart](ports/dart) has the store, the update rules and the timeframe aggregation, and passes the 42 shared cases with `dart test`. The view, scales, scene and painter are not ported; for those, [docs/PORTING.md](docs/PORTING.md) is a guide, not code. No Flutter widget was built.
 

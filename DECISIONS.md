@@ -14,6 +14,7 @@ Things that were built or assumed, turned out wrong, and were changed. Each link
 - **Prefetching every timeframe.** 54.6 kB gzipped more on every page load. Visited timeframes are kept for 2 minutes instead, and a request starts on hover. [22](#22-timeframe-switch-keep-what-was-visited-for-2-minutes-start-on-hover-do-not-fetch-everything)
 - **A price axis exactly as wide as its labels.** One live tick from 99.6 to 100.4 made the labels two characters longer, the plot 9 px narrower, and every candle moved sideways. [23](#23-the-price-axis-does-not-change-width-under-a-live-tick)
 - **"Aggregate everything from 1-minute candles."** Daily bars would have needed about 43,000 1-minute candles per symbol in memory and in REST credits. [6](#6-history-per-timeframe-from-the-server-live-1min-aggregated-in-the-core)
+- **Zooming out past the data.** Bars shrank to 0.5 px whatever was loaded, so the view became wider than the candles: with the pointer on the left about nine tenths of the plot was empty (measured on production: candles covered 9% of the plot; 41% with the pointer on the right). Zoom-out now stops where the loaded candles fill the plot. [29](#29-zooming-out-stops-at-the-data-and-the-data-goes-back-5000-candles)
 
 ## 1. Own charting library, no chart dependency
 - **Chose:** everything on screen is drawn by `lib/` on a 2D canvas. Runtime dependencies of the library: none.
@@ -45,7 +46,7 @@ Things that were built or assumed, turned out wrong, and were changed. Each link
 ## 6. History per timeframe from the server; live 1min aggregated in the core
 - **Chose:** `setHistory` takes candles for the shown timeframe (the demo fetches `/api/candles?interval=5min|15min|1h|4h|1day`). Live updates are always 1-minute data; the core combines them into the current candle of the shown timeframe. Switching timeframe swaps the history set and keeps the time under the cursor in place. The core also accepts 1-minute history while a higher timeframe is shown (`setHistory(id, candles, { timeframe: '1m' })`), so a feature can load the 1-minute path inside a higher-timeframe candle.
 - **Why:** one live stream serves every timeframe, and each timeframe gets deep history for one REST call.
-- **Rejected:** "aggregate everything from 1min". Daily bars would need about 43,000 1-minute candles per symbol (30 days x 1,440) in memory and in REST credits. 1-minute retention stays at 3,000 on the server (about 2 days).
+- **Rejected:** "aggregate everything from 1min". Daily bars would need about 43,000 1-minute candles per symbol (30 days x 1,440) in memory and in REST credits. 1-minute retention stays capped on the server: 3,000 then (about 2 days), 5,000 since [29](#29-zooming-out-stops-at-the-data-and-the-data-goes-back-5000-candles) (about 3.5 days).
 - **Rejected:** a live stream per timeframe from the server: more messages for the same information.
 
 ## 7. The view moves only on the live edge
@@ -222,3 +223,13 @@ Things that were built or assumed, turned out wrong, and were changed. Each link
 - **Rejected:** hollow up candles for colourblind viewers. It works, but it changes what a candle looks like on the last day; brightness does the job.
 - **Rejected:** amber for REPLAY. A replay is not a fault in the data, and amber would stop meaning "look here, the data has a problem".
 - **Cost:** the name and its line take a row of the header: the chart is about 20 px shorter on desktop and on a phone. Themes are still overridable through `theme` in the options.
+
+## 29. Zooming out stops at the data, and the data goes back 5,000 candles
+- **Chose, zoom:** `zoomBy` (wheel, pinch, keys) never takes the bar spacing below what fits every loaded candle plus the room kept after the newest one across the plot, and never below 0.5 px. Zooming in is not affected. The floor is in `ChartCore.zoomBy`, not in `timescale.zoomAt`, which stays a pure function of the view.
+- **Chose, clamp:** empty space before the first candle, or after the newest, is at most a quarter of the plot. The room the live edge keeps after the newest candle counts inside that quarter, so the candles always cover at least three quarters of the plot. When there are too few candles for that at the current spacing (a chart that has just started), the old rule applies: 3 slots of data stay on screen.
+- **Why:** seen on production. Zoomed out with the pointer near the left edge, the candles covered 9% of the plot; near the right edge, 41%. A plot that is mostly empty reads as missing data, and this chart uses hatching to say that.
+- **Chose, history:** the server asks Twelve Data for 5,000 candles per interval at boot (its maximum for one call, one credit whatever the size; it was 1,000 for 1min and 500 above) and keeps 5,000. The API's `limit` maximum is 5,000. That is the chart's own `maxCandles` default, so the page can hold everything the server has.
+- **The page still asks for 1,500 first,** so the first candle is as fast as before. When they are on the chart it asks for the candles before them (`to=` the first candle's time) and merges them with `setHistory(..., { merge: true })`. The view, the price scale and the candles already there do not change (tested). It trims the answer to the room left under the cap: a candle past the cap would be refused, and the refused ones would be those next to the candles already there.
+- **Cost:** each of those older candles is counted as `inserted` by the chart. The page subtracts them from its "late fixes" count, since history is not a late fix; `getState()` still reports them.
+- **Not changed:** the gap heal still asks for 30 bars and the reconnect refetch for candles since the last one. X-ray still opens candles from the last 2 days only.
+- **Rejected:** paging further back with `end_date` as the user scrolls left. 5,000 per timeframe is the memory bound; going past it needs a window that drops newer candles while older ones load, and that is not a last-day change.

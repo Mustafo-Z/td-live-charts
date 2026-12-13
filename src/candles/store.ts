@@ -35,7 +35,7 @@ export class CandleStore {
   // filled: 1-minute candles added from REST where no tick had built one (fillGaps).
   stats = { ticks: 0, late: 0, tooOld: 0, repeats: 0, onMinute: 0, wholeSecond: 0, filled: 0 };
 
-  constructor({ maxCandles = 3000 } = {}) {
+  constructor({ maxCandles = 5000 } = {}) {
     this.max = maxCandles;
   }
 

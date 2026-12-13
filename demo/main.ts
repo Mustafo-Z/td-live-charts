@@ -30,6 +30,11 @@ let notice: { text: string; until: number; xray?: boolean } | null = null; // a 
 const preload = document.querySelector<HTMLLinkElement>('link[rel="preload"][as="fetch"]');
 const preloadUrl = preload ? new URL(preload.href) : null;
 let early: { key: string; body: Promise<any> } | null = null;
+// The first request stays small so the first candle is fast; the rest of what the
+// chart holds (maxCandles, 5,000) is fetched after it and merged in behind.
+const KEEP = 5000;
+let olderInserted = 0; // candles the background load added: history, not late fixes
+let older: { tf: string; candles: number; bytes: number; ms: number } | null = null; // the last background load, for Details
 const historyUrl = (symbol: string, tf: string) => `/api/candles?${new URLSearchParams({ symbol, interval: SERVER_INTERVAL[tf], limit: '1500' })}`;
 
 function open(symbol: string): void {
@@ -61,7 +66,7 @@ function open(symbol: string): void {
     if (!x && notice?.xray) { notice = null; showStats(); }
   });
   $('inside').textContent = 'Look inside a candle';
-  lastPriceAt = 0; newestGap = null; openAfterSwitch = false;
+  lastPriceAt = 0; newestGap = null; openAfterSwitch = false; olderInserted = 0; older = null;
   staleSeconds = 0;
   chart.on('stale', (e) => { staleSeconds = e.stale ? Math.max(1, e.seconds) : 0; showFeed(); });
   feed = connectFeed(chart, {
@@ -81,6 +86,7 @@ function open(symbol: string): void {
     onHistory: (tf) => {
       if (switching?.tf === tf) switching.ready = true;
       if (openAfterSwitch && tf === timeframe) { openAfterSwitch = false; lookInside(); }
+      void loadOlder(chart!, symbol, tf);
     },
     // The server's status message is its heartbeat: silent_ms is how long its upstream has had no tick.
     heartbeat: (m: any) => (m.type === 'status' ? m.silent_ms : undefined),
@@ -96,6 +102,30 @@ function open(symbol: string): void {
       return m.candles.filter((c: any) => c.s === symbol && c.i === '1min').map((c: any) => c.c as Candle);
     },
   });
+}
+
+// The candles before the ones on the chart, up to what the chart keeps. Merged
+// with the update rules, so the view does not move and nothing is replaced.
+async function loadOlder(target: Chart, symbol: string, tf: string): Promise<void> {
+  const first = target.getCandles('price')[0];
+  if (!first) return;
+  const t0 = performance.now();
+  const q = new URLSearchParams({ symbol, interval: SERVER_INTERVAL[tf], to: String(first.time), limit: String(KEEP) });
+  const res = await fetch(`/api/candles?${q}`).catch(() => null);
+  if (!res?.ok) return;
+  const text = await res.text();
+  if (target !== chart || target.getState().timeframe !== tf) return; // another symbol or timeframe by now
+  const held = target.getCandles('price');
+  // Only what fits: a candle past the cap would be refused, and the ones refused
+  // would be the newest of these, leaving a hole next to the candles already there.
+  const room = KEEP - held.length;
+  const candles = room > 0 ? ((JSON.parse(text).candles ?? []) as Candle[]).filter((c) => c.time < held[0].time).slice(-room) : [];
+  if (!candles.length) return;
+  const before = target.getState().series.price.counters.inserted;
+  target.setHistory('price', candles, { timeframe: tf, merge: true });
+  olderInserted += target.getState().series.price.counters.inserted - before;
+  older = { tf, candles: candles.length, bytes: text.length, ms: Math.round(performance.now() - t0) };
+  showStats();
 }
 
 // The label comes from the server's feed mode: LIVE, REPLAY or SIM, never guessed here.
@@ -203,7 +233,7 @@ function showStats(): void {
   if (!state || !s) return;
   const c = s.counters;
   const cell = (label: string, value: string | number) => `<span>${label} <b>${value}</b></span>`;
-  const gaps = state.integrity.gaps, late = c.merged + c.inserted;
+  const gaps = state.integrity.gaps, late = c.merged + c.inserted - olderInserted;
   findNewestGap(gaps);
   // One sentence first. Every number in it is from getState(); the feed name is the server's.
   const up = socketOpen && (server.mode !== 'live' || server.state === 'live');
@@ -218,7 +248,7 @@ function showStats(): void {
   if ($('hud').hidden) return;
   $('hud').innerHTML = [
     cell('first candle', firstCandleMs === null ? '-' : `${firstCandleMs} ms`), cell('timeframe switch', switchMs === null ? '-' : `${switchMs} ms`),
-    cell('candles', s.candles), cell('new candles', c.appended), cell('updated', c.updated), cell('late fixes', late),
+    cell('candles', s.candles), cell('older history', older?.tf === timeframe ? `${older.candles} candles, ${Math.round(older.bytes / 1024)} kB, ${older.ms} ms` : '-'), cell('new candles', c.appended), cell('updated', c.updated), cell('late fixes', late),
     cell('duplicates', c.duplicate), cell('dropped', c.dropped), cell('missing candles', gaps), cell('changed after close', state.integrity.revisions),
     cell('server ticks/s', server.tps.toFixed(1)), cell('clients', server.clients),
   ].join('');
