@@ -19,7 +19,7 @@ const err = (status: number, code: string, message: string, fix: string): Result
 const ENDPOINTS = [
   { path: '/api/health', summary: 'Feed mode and state, ticks per second, clients, uptime, observed tick timestamp resolution' },
   { path: '/api/symbols', summary: 'Symbols and intervals served' },
-  { path: '/api/candles', summary: 'OHLC candles built from ticks, oldest first, times in UNIX seconds UTC', params: 'symbol (required), interval (required), limit (1-3000, default 300), since (UNIX seconds: only candles from then on)' },
+  { path: '/api/candles', summary: 'OHLC candles built from ticks, oldest first, times in UNIX seconds UTC', params: 'symbol (required), interval (required), limit (1-3000, default 300), since (UNIX seconds: only candles from then on), from and to (UNIX seconds: candles with from <= time < to; limit then defaults to 3000)' },
 ];
 
 export function makeApi(ctx: ApiContext) {
@@ -35,11 +35,16 @@ export function makeApi(ctx: ApiContext) {
       if (!symbols.includes(q.symbol)) return err(404, 'unknown_symbol', `no data for symbol "${q.symbol}"`, `use one of: ${symbols.join(', ')}`);
       if (!q.interval) return err(400, 'missing_interval', 'interval is required', 'add &interval=1min');
       if (!(q.interval in INTERVALS)) return err(400, 'unknown_interval', `no interval "${q.interval}"`, `use one of: ${intervals.join(', ')}`);
-      const limit = q.limit === undefined ? 300 : Number(q.limit);
+      const ranged = q.from !== undefined || q.to !== undefined;
+      const limit = q.limit === undefined ? (ranged ? 3000 : 300) : Number(q.limit);
       if (!Number.isInteger(limit) || limit < 1 || limit > 3000) return err(400, 'bad_limit', `limit "${q.limit}" is not valid`, 'use a whole number from 1 to 3000');
       const since = q.since === undefined ? -Infinity : Number(q.since);
       if (Number.isNaN(since)) return err(400, 'bad_since', `since "${q.since}" is not valid`, 'use UNIX seconds, e.g. since=1797148800');
-      const candles = store.get(q.symbol, q.interval, limit, since).map(publicCandle);
+      const from = q.from === undefined ? -Infinity : Number(q.from);
+      const to = q.to === undefined ? Infinity : Number(q.to);
+      if (Number.isNaN(from) || Number.isNaN(to) || to <= from) return err(400, 'bad_range', `from "${q.from}" to "${q.to}" is not valid`, 'use UNIX seconds with from < to, e.g. from=1797148800&to=1797152400');
+      let candles = store.get(q.symbol, q.interval, ranged ? 3000 : limit, Math.max(since, from)).map(publicCandle);
+      if (ranged) candles = candles.filter((c) => c.time < to).slice(-limit);
       return ok({ symbol: q.symbol, interval: q.interval, timezone: 'UTC', count: candles.length, candles });
     },
     '/openapi.json': () => ok(openapi()),
@@ -76,6 +81,8 @@ function openapi(): object {
       { name: 'interval', in: 'query', required: true, schema: { type: 'string', enum: Object.keys(INTERVALS) } },
       { name: 'limit', in: 'query', schema: { type: 'integer', minimum: 1, maximum: 3000, default: 300 } },
       { name: 'since', in: 'query', schema: { type: 'number' }, description: 'UNIX seconds; only candles from then on' },
+      { name: 'from', in: 'query', schema: { type: 'number' }, description: 'UNIX seconds; candles with time >= from' },
+      { name: 'to', in: 'query', schema: { type: 'number' }, description: 'UNIX seconds; candles with time < to' },
     ];
     paths[e.path] = { get: { summary: e.summary, parameters, responses: { 200: { description: 'OK' }, '4XX': { description: 'Error: {"error":{"code","message","fix"}}' } } } };
   }

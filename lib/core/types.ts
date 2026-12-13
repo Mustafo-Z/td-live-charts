@@ -56,6 +56,21 @@ export interface Integrity {
 }
 
 // Clock and timer the stale check uses. A host without setTimeout supplies its own.
+// An opened candle. `time` is the candle's start; the detail is [from, to).
+export interface XrayState {
+  time: number;
+  from: number;
+  to: number;
+  status: 'loading' | 'ready' | 'unavailable' | 'failed';
+  minutes: number; // 1-minute candles present
+  expected: number; // 1-minute slots covered (so far, for the live candle)
+  high: number | null;
+  highTime: number | null; // first minute at the high
+  low: number | null;
+  lowTime: number | null; // first minute at the low
+  first: 'high' | 'low' | 'same' | null; // which came first
+}
+
 export interface Timers {
   now(): number; // ms
   set(fn: () => void, ms: number): unknown;
@@ -83,6 +98,8 @@ export interface Theme {
   gapHatch: string; // hatch lines on that band
   revision: string; // ghost outline and dot on a revised candle
   stale: string; // last-price line and label when the feed is stale
+  xray: string; // frame, markers and readout of an opened candle
+  xrayFill: string; // background of an opened candle
   font: string;
   fontSize: number;
 }
@@ -99,6 +116,12 @@ export interface ChartOptions {
   // gap between updates. Default 5000 (about one event a second).
   staleAfterMs?: number;
   timers?: Timers; // default: Date.now and setTimeout
+  // Candle X-ray: returns the 1-minute candles with from <= time < to (UNIX
+  // seconds). The chart never fetches anything itself. An empty result means
+  // the detail is not available.
+  loadDetail?: (seriesId: string, from: number, to: number) => Promise<readonly Candle[]>;
+  // Shown when loadDetail returns nothing. Default "1-minute detail is kept for 2 days".
+  detailUnavailableText?: string;
 }
 
 export interface ChartState {
@@ -111,6 +134,7 @@ export interface ChartState {
   readonly following: boolean; // the view moves with new candles
   readonly crosshair: { readonly time: number; readonly price: number } | null;
   readonly integrity: Readonly<Integrity>;
+  readonly xray: Readonly<XrayState> | null; // the opened candle, if any
   readonly series: Readonly<Record<string, {
     readonly candles: number;
     readonly last: Readonly<Candle> | null;
@@ -127,6 +151,7 @@ export interface ChartEvents {
   revision: { id: string; revision: Revision };
   gap: { id: string; from: number; to: number; count: number }; // first and last missing interval start
   stale: { stale: boolean; seconds: number }; // repeats every second while stale
+  xray: Readonly<XrayState> | null;
   destroy: undefined;
 }
 
@@ -145,6 +170,8 @@ export const DEFAULT_THEME: Theme = {
   gapHatch: '#d2992280',
   revision: '#e3b341',
   stale: '#6e7681',
+  xray: '#58a6ff',
+  xrayFill: '#58a6ff14',
   font: '-apple-system, BlinkMacSystemFont, "Segoe UI", Inter, sans-serif',
   fontSize: 11,
 };

@@ -28,6 +28,7 @@
   <button id="reconnect" title="Drop the feed for 3 minutes, then refetch history since the last candle and merge it">Reconnect</button>
   <button id="burst" title="100,000 ticks in one call stack">Burst 100k</button>
   <select id="tf" aria-label="Timeframe"></select>
+  <button id="xray" title="Candle X-ray: open the live candle to see its 1-minute candles arrive. Double click (or double tap) any candle above 1m does the same.">X-ray</button>
   <button id="pause" title="Stop the feed. After 5 seconds the chart says STALE.">Pause feed</button>
   <button id="destroy" title="destroy() and check that nothing is left registered">destroy()</button>
   <button id="create">Create again</button>
@@ -110,7 +111,11 @@
 
   function create() {
     if (chart) return say('The chart already exists.');
-    chart = TDCharts.createChart($('chart'), { timeframe: $('tf').value || '1m', maxCandles: 1440 });
+    chart = TDCharts.createChart($('chart'), {
+      timeframe: $('tf').value || '1m', maxCandles: 1440,
+      // The host supplies the 1-minute detail; here from the scripted server, 400 ms late like a network.
+      loadDetail: (id, from, to) => new Promise((resolve) => setTimeout(() => resolve([...truth.values()].filter((c) => c.time >= from && c.time < to).map((c) => ({ ...c }))), 400)),
+    });
     chart.setSeries('price', { type: 'candles', label: 'SCRIPTED' });
     chart.on('update', (e) => { results[e.result] = (results[e.result] ?? 0) + 1; });
     const hm = (t) => new Date(t * 1000).toISOString().slice(11, 16);
@@ -125,7 +130,12 @@
       $('pill').className = e.stale ? 'stale' : '';
     });
     $('pill').textContent = 'SCRIPTED'; $('pill').className = '';
-    chart.on('timeframe', (e) => chart.setHistory('price', historyFor(e.interval)));
+    chart.on('xray', (x) => {
+      if (!x) return say('X-ray closed. Every candle is back where it was; the view did not move.');
+      if (x.status === 'loading') return say(`X-ray: loading 1-minute detail for ${hm(x.from)} to ${hm(x.to)} UTC...`);
+      say(`X-ray ${hm(x.from)} to ${hm(x.to)} UTC, the live candle: 1-minute candles appear inside it as ticks arrive, and the blue readout says which of high and low came first. Double click, double tap or Escape closes it.`);
+    });
+    chart.on('timeframe', (e) => { $('tf').value = e.timeframe; chart.setHistory('price', historyFor(e.interval)); });
     chart.setHistory('price', historyFor(TDCharts.TIMEFRAMES[chart.getState().timeframe]));
     say('Chart created. The feed sends one tick every 250 ms; each tick is 5 s of feed time.');
   }
@@ -187,6 +197,12 @@
     bursting = false;
     const ms = performance.now() - t0;
     requestAnimationFrame(() => say(`100,000 ticks applied in ${ms.toFixed(0)} ms (${Math.round(100000 / ms * 1000).toLocaleString()} per second), one frame drawn. Candles kept: ${chart.getState().series.price.candles} of at most 1,440.`));
+  };
+  $('xray').onclick = () => {
+    if (!chart) return;
+    if (chart.getState().xray) return chart.setXray(null);
+    if (chart.getState().interval === 60) chart.setTimeframe('15m'); // nothing to open on 1m
+    chart.setXray(chart.getState().series.price.last.time);         // the live candle: new minutes appear inside it
   };
   $('pause').onclick = () => { paused = !paused; $('pause').textContent = paused ? 'Resume feed' : 'Pause feed'; };
   $('destroy').onclick = () => {

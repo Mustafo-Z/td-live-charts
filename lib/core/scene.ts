@@ -5,7 +5,8 @@ import type { Columns } from './columns.ts';
 import { autoRange, decimalsFor, niceStep, priceAtY, yOfPrice, type PriceRange } from './pricescale.ts';
 import { formatClock, formatDay, formatTick, slotAtX, timeStep, xOfSlot, type TimeView } from './timescale.ts';
 import type { RevisionMark } from './series.ts';
-import type { Candle, SeriesOptions, Theme } from './types.ts';
+import type { Candle, SeriesOptions, Theme, XrayState } from './types.ts';
+import { MINUTE, unwarpX, warpX, xrayStats, xrayWarp, type Warp, type XrayStats } from './xray.ts';
 
 export interface DrawCommand {
   kind: 'rect' | 'line' | 'text' | 'path';
@@ -88,7 +89,21 @@ export interface SceneInput {
   title: string; // legend prefix, e.g. "BTC/USD · 1m"
   honest?: boolean; // hatch gaps, mark revisions
   stale?: boolean; // the feed has gone quiet
+  xray?: SceneXray | null; // the opened candle
 }
+
+export interface SceneXray {
+  time: number; // start of the opened candle
+  status: XrayState['status'];
+  detail: Columns; // its 1-minute candles
+  expected: number; // 1-minute slots it covers so far
+  slots: number; // 1-minute slots in the whole candle
+  unavailableText: string;
+}
+
+// Set for the length of one buildScene call: where the opened candle bends x.
+let WARP: Warp | null = null;
+const xs = (view: TimeView, plotW: number, slot: number): number => warpX(WARP, xOfSlot(view, plotW, slot));
 
 const TIME_AXIS_HEIGHT = 24;
 
@@ -114,6 +129,9 @@ export function buildScene(input: SceneInput, out: Scene): Scene {
     plotW = Math.max(1, width - Math.max(48, Math.ceil(longest * size * 0.62) + 16));
   }
   out.plotWidth = plotW;
+  const xray = input.xray && view.interval > MINUTE ? input.xray : null;
+  WARP = xray ? xrayWarp(view, plotW, xray.time) : null;
+  const squeeze = WARP ? WARP.f : 1; // bar spacing either side of an opened candle
   const range = out.range;
   const d = out.decimals;
 
@@ -129,10 +147,11 @@ export function buildScene(input: SceneInput, out: Scene): Scene {
   const fromTime = slotAtX(view, plotW, 0) * view.interval;
   const toTime = view.right * view.interval;
   for (let t = Math.ceil(fromTime / tStep) * tStep; t <= toTime; t += tStep) {
-    const x = Math.round(xOfSlot(view, plotW, t / view.interval + 0.5));
+    const x = Math.round(xs(view, plotW, t / view.interval + 0.5));
     out.line(x, 0, x, plotH, theme.grid);
   }
 
+  let stats: XrayStats | null = null;
   // Series, visible slice only.
   for (let s = 0; s < series.length; s++) {
     const k = series[s].columns;
@@ -140,9 +159,10 @@ export function buildScene(input: SceneInput, out: Scene): Scene {
     const i1 = Math.min(k.length, k.lowerBound(toTime) + 1);
     if (s === 0) gapBands(out, k, i0, i1, view, plotW, plotH, theme.gap, input.honest ? theme.gapHatch : '');
     const marks = series[s].marks;
-    if (input.honest && marks?.size && series[s].options.type !== 'line') ghosts(out, k, i0, i1, marks, view, plotW, plotH, theme.revision);
+    if (input.honest && marks?.size && series[s].options.type !== 'line') ghosts(out, k, i0, i1, marks, view, plotW, plotH, theme.revision, squeeze);
     if (series[s].options.type === 'line') linePath(out, k, i0, i1, view, plotW, plotH, series[s].options.color ?? theme.line);
-    else candles(out, k, i0, i1, view, plotW, plotH, series[s].options.upColor ?? theme.up, series[s].options.downColor ?? theme.down);
+    else candles(out, k, i0, i1, view, plotW, plotH, series[s].options.upColor ?? theme.up, series[s].options.downColor ?? theme.down, squeeze, s === 0 && WARP ? xray!.time : NaN);
+    if (s === 0 && WARP && xray) stats = drawXray(out, xray, k, WARP, plotH, theme, series[0].options);
   }
 
   // Axes cover whatever was drawn past the plot edges.
@@ -155,7 +175,7 @@ export function buildScene(input: SceneInput, out: Scene): Scene {
     if (y > size / 2 && y < plotH - size / 2) out.text(plotW + 8, y, p.toFixed(d), theme.text, 'left', size);
   }
   for (let t = Math.ceil(fromTime / tStep) * tStep; t <= toTime; t += tStep) {
-    const x = Math.round(xOfSlot(view, plotW, t / view.interval + 0.5));
+    const x = Math.round(xs(view, plotW, t / view.interval + 0.5));
     if (x > 20 && x < plotW - 20) out.text(x, plotH + TIME_AXIS_HEIGHT / 2, formatTick(t), theme.text, 'center', size, t % 86400 === 0);
   }
   out.text(width - 8, plotH + TIME_AXIS_HEIGHT / 2, 'UTC', theme.text, 'right', size);
@@ -177,15 +197,29 @@ export function buildScene(input: SceneInput, out: Scene): Scene {
 
   // Crosshair: snaps to the middle of the slot under the pointer.
   const ch = input.crosshair;
+  let minute: Candle | null = null; // the 1-minute candle under the crosshair, inside an opened candle
+  let inXray = false;
   if (ch && ch.x >= 0 && ch.x <= plotW && ch.y >= 0 && ch.y <= plotH) {
-    const slot = Math.floor(slotAtX(view, plotW, ch.x));
-    const x = Math.round(xOfSlot(view, plotW, slot + 0.5));
+    const slot = Math.floor(slotAtX(view, plotW, unwarpX(WARP, ch.x)));
+    let x = Math.round(xs(view, plotW, slot + 0.5));
+    let time = slot * view.interval;
+    let text = view.interval >= 86400 ? formatDay(time) : `${formatDay(time)} ${formatClock(time)}`;
+    if (WARP && xray && ch.x >= WARP.A && ch.x < WARP.B) {
+      // Inside the opened candle the crosshair snaps to minutes.
+      inXray = true;
+      const n = view.interval / MINUTE;
+      const m = Math.min(n - 1, Math.floor(((ch.x - WARP.A) / (WARP.B - WARP.A)) * n));
+      x = Math.round(WARP.A + ((m + 0.5) * (WARP.B - WARP.A)) / n);
+      const i = xray.detail.indexOf(time + m * MINUTE);
+      minute = i >= 0 ? xray.detail.get(i) : null;
+      time += m * MINUTE;
+      text = `${formatDay(time)} ${formatClock(time)}`;
+      time = slot * view.interval;
+    }
     const y = Math.round(ch.y);
     out.line(x, 0, x, plotH, theme.crosshair, 3);
     out.line(0, y, plotW, y, theme.crosshair, 3);
     label(out, plotW, y, width - plotW, priceAtY(range, plotH, ch.y).toFixed(d), theme.axis, '#ffffff', size);
-    const time = slot * view.interval;
-    const text = view.interval >= 86400 ? formatDay(time) : `${formatDay(time)} ${formatClock(time)}`;
     const w = text.length * size * 0.62 + 12;
     const left = Math.min(Math.max(0, x - w / 2), plotW - w);
     out.rect(left, plotH + 1, w, TIME_AXIS_HEIGHT - 1, theme.axis);
@@ -194,26 +228,32 @@ export function buildScene(input: SceneInput, out: Scene): Scene {
   }
 
   // Legend: OHLC of the candle under the crosshair, or of the last candle.
-  const crossTime = ch && legendIndex < 0 && main?.length ? Math.floor(slotAtX(view, plotW, ch.x)) * view.interval : NaN;
+  const crossTime = ch && legendIndex < 0 && main?.length ? Math.floor(slotAtX(view, plotW, unwarpX(WARP, ch.x))) * view.interval : NaN;
   const gapAt = main && crossTime === crossTime ? gapAround(main, crossTime, view.interval) : null;
+  let noteY = 30;
   if (main && legendIndex >= 0) {
     const i = legendIndex;
     const ld = Math.max(d, 2);
-    const up = main.close[i] >= main.open[i];
-    const text = `O ${main.open[i].toFixed(ld)}  H ${main.high[i].toFixed(ld)}  L ${main.low[i].toFixed(ld)}  C ${main.close[i].toFixed(ld)}`;
+    // Inside an opened candle the numbers are the minute's, with its time in front.
+    const c = minute ?? main.get(i);
+    const up = c.close >= c.open;
+    const text = `${minute ? formatClock(minute.time) + '  ' : ''}O ${c.open.toFixed(ld)}  H ${c.high.toFixed(ld)}  L ${c.low.toFixed(ld)}  C ${c.close.toFixed(ld)}`;
     const titleW = (input.title.length + 2) * (size + 1) * 0.62;
     out.text(8, 14, input.title, theme.text, 'left', size + 1, true);
     // On a narrow chart the numbers go under the title.
     const below = 8 + titleW + text.length * (size + 1) * 0.58 > plotW;
     out.text(below ? 8 : 8 + titleW, below ? 30 : 14, text, up ? theme.up : theme.down, 'left', size + 1);
-    const mark = input.honest && ch ? series[0].marks?.get(main.time[i]) : undefined;
-    if (mark) notes(out, revisionText(mark, ld), below ? 46 : 30, plotW, theme.revision, size);
+    noteY = below ? 46 : 30;
+    const mark = input.honest && ch && !inXray ? series[0].marks?.get(main.time[i]) : undefined;
+    if (mark) noteY = notes(out, revisionText(mark, ld), noteY, plotW, theme.revision, size);
   } else if (gapAt && input.honest) {
     out.text(8, 14, input.title, theme.text, 'left', size + 1, true);
-    notes(out, gapText(gapAt.from, gapAt.to, view.interval), 30, plotW, theme.revision, size);
+    noteY = notes(out, gapText(gapAt.from, gapAt.to, view.interval), 30, plotW, theme.revision, size);
   } else if (input.title) {
     out.text(8, 14, input.title, theme.text, 'left', size + 1, true);
   }
+  if (xray) notes(out, xrayText(xray, stats ?? xrayStats(xray.detail, xray.time, xray.expected), Math.max(d, 2)), noteY, plotW, theme.xray, size);
+  WARP = null;
   return out;
 }
 
@@ -236,13 +276,14 @@ function visibleRange(series: SceneSeries[], view: TimeView, plotW: number, out:
   if (low <= high) autoRange(low, high, out); // nothing visible: keep the previous range
 }
 
-function candles(out: Scene, k: Columns, i0: number, i1: number, view: TimeView, plotW: number, plotH: number, upColor: string, downColor: string): void {
+function candles(out: Scene, k: Columns, i0: number, i1: number, view: TimeView, plotW: number, plotH: number, upColor: string, downColor: string, squeeze = 1, skip = NaN): void {
   // Odd body widths keep the 1 px wick centred.
-  let body = Math.max(1, Math.floor(view.spacing * 0.72));
+  let body = Math.max(1, Math.floor(view.spacing * squeeze * 0.72));
   if (body > 1 && body % 2 === 0) body--;
   const r = out.range;
   for (let i = i0; i < i1; i++) {
-    const x = Math.round(xOfSlot(view, plotW, k.time[i] / view.interval + 0.5));
+    if (k.time[i] === skip) continue; // the opened candle: drawXray draws its inside instead
+    const x = Math.round(xs(view, plotW, k.time[i] / view.interval + 0.5));
     const color = k.close[i] >= k.open[i] ? upColor : downColor;
     const yHigh = Math.round(yOfPrice(r, plotH, k.high[i]));
     const yLow = Math.round(yOfPrice(r, plotH, k.low[i]));
@@ -264,7 +305,7 @@ function linePath(out: Scene, k: Columns, i0: number, i1: number, view: TimeView
       c.points[c.n++] = NaN;
       c.points[c.n++] = NaN;
     }
-    c.points[c.n++] = xOfSlot(view, plotW, k.time[i] / view.interval + 0.5);
+    c.points[c.n++] = xs(view, plotW, k.time[i] / view.interval + 0.5);
     c.points[c.n++] = yOfPrice(out.range, plotH, k.close[i]);
   }
 }
@@ -275,22 +316,101 @@ function linePath(out: Scene, k: Columns, i0: number, i1: number, view: TimeView
 function gapBands(out: Scene, k: Columns, i0: number, i1: number, view: TimeView, plotW: number, plotH: number, color: string, hatch: string): void {
   for (let i = Math.max(1, i0); i < i1; i++) {
     if (k.time[i] - k.time[i - 1] <= view.interval) continue;
-    const x0 = Math.max(0, Math.round(xOfSlot(view, plotW, k.time[i - 1] / view.interval + 1)));
-    const x1 = Math.min(plotW, Math.round(xOfSlot(view, plotW, k.time[i] / view.interval)));
+    const x0 = Math.max(0, Math.round(xs(view, plotW, k.time[i - 1] / view.interval + 1)));
+    const x1 = Math.min(plotW, Math.round(xs(view, plotW, k.time[i] / view.interval)));
     if (x1 <= x0) continue;
-    out.rect(x0, 0, x1 - x0, plotH, color);
-    if (!hatch) continue;
-    // Diagonals x + y = c, 8 px apart on a grid fixed to the screen, cut to the band.
-    const p = out.path(hatch, 1);
-    for (let c = Math.ceil(x0 / 8) * 8; c < x1 + plotH; c += 8) {
-      const xa = Math.max(x0, c - plotH);
-      const xb = Math.min(x1, c);
-      if (xb <= xa) continue;
-      if (p.n) { p.points[p.n++] = NaN; p.points[p.n++] = NaN; }
-      p.points[p.n++] = xa; p.points[p.n++] = c - xa;
-      p.points[p.n++] = xb; p.points[p.n++] = c - xb;
+    hatchBand(out, x0, x1, 0, plotH, color, hatch);
+  }
+}
+
+// A filled band, with diagonals x + y = c, 8 px apart on a grid fixed to the screen, cut to the band.
+function hatchBand(out: Scene, x0: number, x1: number, y0: number, y1: number, color: string, hatch: string): void {
+  out.rect(x0, y0, x1 - x0, y1 - y0, color);
+  if (!hatch) return;
+  const p = out.path(hatch, 1);
+  for (let c = Math.ceil((x0 + y0) / 8) * 8; c < x1 + y1; c += 8) {
+    const xa = Math.max(x0, c - y1);
+    const xb = Math.min(x1, c - y0);
+    if (xb <= xa) continue;
+    if (p.n) { p.points[p.n++] = NaN; p.points[p.n++] = NaN; }
+    p.points[p.n++] = xa; p.points[p.n++] = c - xa;
+    p.points[p.n++] = xb; p.points[p.n++] = c - xb;
+  }
+}
+
+// The opened candle: its slot across [A, B), a frame at the parent's high and
+// low, the 1-minute candles on the chart's own price scale (so they sit exactly
+// inside the frame), missing minutes hatched, and H and L at the first minute
+// that reached each extreme.
+function drawXray(out: Scene, xray: SceneXray, parent: Columns, wp: Warp, plotH: number, theme: Theme, options: SeriesOptions): XrayStats {
+  return drawXrayBody(out, xray, parent, parent.indexOf(xray.time), Math.round(wp.A), Math.round(wp.B), plotH, theme, options, xrayStats(xray.detail, xray.time, xray.expected), out.range);
+}
+
+function drawXrayBody(out: Scene, xray: SceneXray, parent: Columns, pi: number, A: number, B: number, plotH: number, theme: Theme, options: SeriesOptions, stats: XrayStats, r: PriceRange): XrayStats {
+  const k = xray.detail;
+  const total = xray.slots;
+  const mw = (B - A) / total; // px per minute
+  const xOfMinute = (t: number) => A + ((t - xray.time) / MINUTE) * mw;
+  out.rect(A, 0, B - A, plotH, theme.xrayFill);
+
+  // Missing minutes, up to the newest one expected.
+  const end = xray.time + stats.expected * MINUTE;
+  let t = xray.time;
+  for (let i = k.lowerBound(xray.time); t < end; i++) {
+    const next = i < k.length && k.time[i] < end ? k.time[i] : end;
+    if (next > t) hatchBand(out, Math.round(xOfMinute(t)), Math.round(xOfMinute(next)), 0, plotH, theme.gap, theme.gapHatch);
+    t = next + MINUTE;
+  }
+
+  // Frame: the parent candle's high and low, and the slot's two edges.
+  if (pi >= 0) {
+    const yHigh = Math.round(yOfPrice(r, plotH, parent.high[pi]));
+    const yLow = Math.round(yOfPrice(r, plotH, parent.low[pi]));
+    out.line(A, yHigh, B, yHigh, theme.xray, 2);
+    out.line(A, yLow, B, yLow, theme.xray, 2);
+  }
+  out.line(A, 0, A, plotH, theme.xray);
+  out.line(B, 0, B, plotH, theme.xray);
+
+  // 1-minute candles.
+  const up = options.upColor ?? theme.up;
+  const down = options.downColor ?? theme.down;
+  let body = Math.max(1, Math.floor(mw * 0.72));
+  if (body > 1 && body % 2 === 0) body--;
+  for (let i = k.lowerBound(xray.time); i < k.length && k.time[i] < xray.time + total * MINUTE; i++) {
+    const x = Math.round(xOfMinute(k.time[i]) + mw / 2);
+    const color = k.close[i] >= k.open[i] ? up : down;
+    const yHigh = Math.round(yOfPrice(r, plotH, k.high[i]));
+    const yLow = Math.round(yOfPrice(r, plotH, k.low[i]));
+    out.rect(x, yHigh, 1, Math.max(1, yLow - yHigh), color);
+    if (body > 1) {
+      const yOpen = Math.round(yOfPrice(r, plotH, k.open[i]));
+      const yClose = Math.round(yOfPrice(r, plotH, k.close[i]));
+      out.rect(x - (body - 1) / 2, Math.min(yOpen, yClose), body, Math.max(1, Math.abs(yClose - yOpen)), color);
     }
   }
+
+  if (stats.minutes) {
+    const size = theme.fontSize;
+    out.text(Math.round(xOfMinute(stats.highTime) + mw / 2), Math.round(yOfPrice(r, plotH, stats.high)) - 9, 'H', theme.xray, 'center', size, true);
+    out.text(Math.round(xOfMinute(stats.lowTime) + mw / 2), Math.round(yOfPrice(r, plotH, stats.low)) + 10, 'L', theme.xray, 'center', size, true);
+  }
+  if (xray.status === 'loading') {
+    // A thin bar across the top of the slot while the host loads the detail.
+    out.rect(A, 0, B - A, 3, theme.axis);
+    out.rect(A, 0, Math.round((B - A) / 3), 3, theme.xray);
+  }
+  return stats;
+}
+
+// "High 101.80 at 14:47, low 100.90 at 14:12: the low came first. 58/60 min."
+export function xrayText(xray: Pick<SceneXray, 'status' | 'unavailableText'>, st: XrayStats, decimals: number): string {
+  if (!st.minutes) {
+    return xray.status === 'loading' ? 'Loading 1-minute detail...' : xray.status === 'failed' ? '1-minute detail could not be loaded' : xray.unavailableText;
+  }
+  const order = st.first === 'same' ? 'both in the same minute' : `the ${st.first} came first`;
+  const loading = xray.status === 'loading' ? ' Loading...' : '';
+  return `High ${st.high.toFixed(decimals)} at ${formatClock(st.highTime)}, low ${st.low.toFixed(decimals)} at ${formatClock(st.lowTime)}: ${order}. ${st.minutes}/${st.expected} min.${loading}`;
 }
 
 // The run of missing intervals that contains `time`, if it is inside the loaded range.
@@ -330,7 +450,7 @@ export function revisionText(mark: RevisionMark, decimals: number): string {
 }
 
 // A note under the legend, wrapped at spaces to the plot width.
-function notes(out: Scene, text: string, y: number, plotW: number, color: string, size: number): void {
+function notes(out: Scene, text: string, y: number, plotW: number, color: string, size: number): number {
   const max = Math.max(16, Math.floor((plotW - 16) / (size * 0.58)));
   while (text.length) {
     let cut = text.length <= max ? text.length : text.lastIndexOf(' ', max);
@@ -339,18 +459,20 @@ function notes(out: Scene, text: string, y: number, plotW: number, color: string
     text = text.slice(cut).trimStart();
     y += size + 5;
   }
+  return y;
 }
 
 // The candle as it was first shown, as a dashed outline behind the candle as it
 // is now, and a dot above so a revision is visible even when the outline is hidden.
-function ghosts(out: Scene, k: Columns, i0: number, i1: number, marks: Map<number, RevisionMark>, view: TimeView, plotW: number, plotH: number, color: string): void {
-  const half = Math.max(2, Math.min(Math.floor(view.spacing / 2), Math.floor(view.spacing * 0.36) + 3));
+function ghosts(out: Scene, k: Columns, i0: number, i1: number, marks: Map<number, RevisionMark>, view: TimeView, plotW: number, plotH: number, color: string, squeeze = 1): void {
+  const sp = view.spacing * squeeze;
+  const half = Math.max(2, Math.min(Math.floor(sp / 2), Math.floor(sp * 0.36) + 3));
   const r = out.range;
   for (let i = i0; i < i1; i++) {
     const mark = marks.get(k.time[i]);
     if (!mark) continue;
     const was: Candle = mark.first.before;
-    const x = Math.round(xOfSlot(view, plotW, k.time[i] / view.interval + 0.5));
+    const x = Math.round(xs(view, plotW, k.time[i] / view.interval + 0.5));
     const yHigh = Math.round(yOfPrice(r, plotH, was.high));
     const yLow = Math.round(yOfPrice(r, plotH, was.low));
     const top = Math.round(yOfPrice(r, plotH, Math.max(was.open, was.close)));

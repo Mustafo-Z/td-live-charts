@@ -2,16 +2,20 @@
 // logic lives here: every handler ends in one core call.
 //
 // Mouse: move = crosshair, drag = pan, wheel = zoom at the cursor (shift or a
-// sideways wheel = pan), double click = back to the live edge.
-// Touch: one finger = pan, two = pinch zoom and pan, long press then drag = crosshair.
+// sideways wheel = pan), double click = open the candle (X-ray) or close the
+// open one; on 1m, back to the live edge.
+// Touch: one finger = pan, two = pinch zoom and pan, long press then drag =
+// crosshair, double tap = double click.
 // Keys (chart focused): left/right pan, up/down or +/- zoom, End = live edge,
-// 1-6 = timeframe, Escape = hide the crosshair.
+// 1-6 = timeframe, Escape = close the opened candle, then hide the crosshair.
 import type { ChartCore } from '../core/chart.ts';
 import { TIMEFRAMES } from '../core/types.ts';
 import type { Disposables } from './disposables.ts';
 
 const LONG_PRESS_MS = 350;
 const TAP_SLOP = 6; // px a finger may move and still count as holding still
+const DOUBLE_TAP_MS = 320;
+const DOUBLE_TAP_SLOP = 28; // px between the two taps
 
 export function attachInput(canvas: HTMLCanvasElement, core: ChartCore, d: Disposables): void {
   const pointers = new Map<number, { x: number; y: number }>();
@@ -20,6 +24,8 @@ export function attachInput(canvas: HTMLCanvasElement, core: ChartCore, d: Dispo
   let pressTimer: ReturnType<typeof setTimeout> | null = null;
   let pinchDist = 0;
   let pinchMid = 0;
+  let lastTap = { t: -Infinity, x: 0, y: 0 };
+  let lastDoubleTap = -Infinity;
 
   const at = (e: PointerEvent | WheelEvent | MouseEvent) => {
     const box = canvas.getBoundingClientRect();
@@ -96,6 +102,13 @@ export function attachInput(canvas: HTMLCanvasElement, core: ChartCore, d: Dispo
     if (pointers.size === 1) moved = TAP_SLOP + 1; // the finger left over from a pinch pans, never taps
     if (pointers.size === 0 && e.pointerType !== 'mouse' && !inspecting && moved <= TAP_SLOP) {
       const p = at(e);
+      if (e.timeStamp - lastTap.t < DOUBLE_TAP_MS && Math.hypot(p.x - lastTap.x, p.y - lastTap.y) < DOUBLE_TAP_SLOP) {
+        lastTap.t = -Infinity;
+        lastDoubleTap = e.timeStamp;
+        core.activate(p.x);
+        return;
+      }
+      lastTap = { t: e.timeStamp, x: p.x, y: p.y };
       core.setCrosshair(p.x, p.y); // tap: show the candle under the finger
     }
   };
@@ -114,7 +127,11 @@ export function attachInput(canvas: HTMLCanvasElement, core: ChartCore, d: Dispo
     else core.zoomBy(Math.exp(-dy * (e.ctrlKey ? 0.01 : 0.0015)), at(e).x); // ctrl = trackpad pinch
   }, { passive: false });
 
-  d.listen(canvas, 'dblclick', () => core.scrollToLive());
+  d.listen(canvas, 'dblclick', (e: MouseEvent) => {
+    // Some browsers also send dblclick for a double tap that was already handled above.
+    if (e.timeStamp - lastDoubleTap < 600) return;
+    core.activate(at(e).x);
+  });
 
   d.listen(canvas, 'keydown', (e: KeyboardEvent) => {
     if (e.metaKey || e.ctrlKey || e.altKey) return;
@@ -127,7 +144,7 @@ export function attachInput(canvas: HTMLCanvasElement, core: ChartCore, d: Dispo
     else if (e.key === 'ArrowUp' || e.key === '+' || e.key === '=') core.zoomBy(1.25, anchor);
     else if (e.key === 'ArrowDown' || e.key === '-') core.zoomBy(0.8, anchor);
     else if (e.key === 'End' || e.key === 'Home') core.scrollToLive();
-    else if (e.key === 'Escape') core.clearCrosshair();
+    else if (e.key === 'Escape') core.dismiss();
     else if (e.key >= '1' && e.key <= String(timeframes.length)) core.setTimeframe(timeframes[Number(e.key) - 1]);
     else return;
     e.preventDefault();

@@ -20,7 +20,15 @@ function open(symbol: string): void {
   // exercises destroy() on every switch.
   feed?.close();
   chart?.destroy();
-  chart = createChart($('chart'), { timeframe });
+  chart = createChart($('chart'), {
+    timeframe,
+    // Candle X-ray: the chart asks for the 1-minute candles inside one candle; the page fetches them from our server.
+    loadDetail: async (_id, from, to) => {
+      const q = new URLSearchParams({ symbol, interval: '1min', from: String(from), to: String(to) });
+      const body = await (await fetch(`/api/candles?${q}`)).json();
+      return (body.candles ?? []) as Candle[];
+    },
+  });
   chart.setSeries('price', { type: 'candles', label: symbol });
   if (DEBUG) (window as any).__chart = chart; // ?debug=1 only: lets a test script read getState()
   chart.on('timeframe', (e) => { timeframe = e.timeframe; showTimeframe(); });

@@ -4,7 +4,7 @@ import { ChartCore } from './core/chart.ts';
 import type { Scene } from './core/scene.ts';
 import { DEFAULT_THEME, type Candle, type ChartEvents, type ChartOptions, type ChartState, type SeriesOptions, type Update, type UpdateResult } from './core/types.ts';
 
-export type { Candle, Tick, Update, UpdateResult, ChartOptions, ChartState, ChartEvents, SeriesOptions, Theme, Counters, Gaps, Revision, Integrity, Timers } from './core/types.ts';
+export type { Candle, Tick, Update, UpdateResult, ChartOptions, ChartState, ChartEvents, SeriesOptions, Theme, Counters, Gaps, Revision, Integrity, Timers, XrayState } from './core/types.ts';
 export type { Scene, DrawCommand } from './core/scene.ts';
 export { TIMEFRAMES } from './core/types.ts';
 
@@ -22,6 +22,10 @@ interface ChartData {
   // Applies one live tick or one base-interval candle; returns what happened to it.
   update(id: string, update: Update): UpdateResult;
   setTimeframe(timeframe: string): void;
+  // Candle X-ray: opens the candle that contains `time` (UNIX seconds) to show
+  // its 1-minute candles, loaded with the `loadDetail` option; null closes it.
+  // False if there is nothing to open (the 1m timeframe, or no candle there).
+  setXray(time: number | null): boolean;
   on<K extends keyof ChartEvents>(event: K, fn: (payload: ChartEvents[K]) => void): void;
   off<K extends keyof ChartEvents>(event: K, fn: (payload: ChartEvents[K]) => void): void;
   // A frozen snapshot: view, counters, gaps. Never the series itself.
@@ -84,6 +88,7 @@ function dataMethods(core: ChartCore): Omit<ChartData, 'destroy'> {
     setHistory: (id, candles, options) => core.setHistory(id, candles, options),
     update: (id, update) => core.update(id, update),
     setTimeframe: (timeframe) => core.setTimeframe(timeframe),
+    setXray: (time) => core.setXray(time),
     on: (event, fn) => core.on(event, fn),
     off: (event, fn) => core.off(event, fn),
     getState: () => core.getState(),
