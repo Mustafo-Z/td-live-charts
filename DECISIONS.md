@@ -2,6 +2,19 @@
 
 One entry per decision: what was chosen, why, and what was tried or rejected.
 
+## What didn't work
+Things that were built or assumed, turned out wrong, and were changed. Each links to the entry with the detail.
+- **The practice spike's chart.** It drew with lightweight-charts, which the brief bans, so the chart page was deleted when the brief arrived. What carried over: the Twelve Data feed client, the candle store, the browser hub and the recorded ticks used for replay. [1](#1-own-charting-library-no-chart-dependency)
+- **A 5 s stale check in the browser.** It flagged a healthy BTC/USD feed as STALE within 25 s of normal running, because ticks come in bursts. STALE now needs 15 s of upstream silence, reported by the server. [17](#17-stale-means-the-upstream-is-silent-reconnecting-means-the-server-is)
+- **Double click meant two things.** X-ray above 1m, "back to the newest candle" on 1m. It is X-ray everywhere now, and "Latest" is a button. [19](#19-double-click-means-x-ray-everywhere-latest-is-a-button)
+- **X-ray on the view's price scale.** A quiet hour drew as a flat row of dots, 7% of the plot high. The scale now fits the opened candle. The first version of that, with a 10% top margin, put the high under the legend and the readout. [21](#21-an-opened-candle-owns-the-price-scale)
+- **X-ray on a candle whose minutes are not kept.** It opened into a wide hatched block, and hatch means missing data, which this is not. It no longer opens. [18](#18-a-candle-older-than-the-1-minute-detail-kept-is-not-opened)
+- **The destroy test passed while the chart still leaked work.** `resize()`, `setTimeframe()` and `setSeries()` after `destroy()` still asked for an animation frame. The test's fake canvas kept measuring 800x400 after removal, where a real one measures 0x0, so it never saw it. A review from outside, through the public API only, caught it. [8](#8-one-disposables-list)
+- **A wider duplicate check.** Comparing a tick with every earlier tick of its minute would drop real trades, because Twelve Data's timestamps are whole minutes. Only the previous tick is compared, and the cost of that is written down. [20](#20-a-tick-is-a-duplicate-only-if-it-repeats-the-tick-before-it)
+- **Prefetching every timeframe.** 54.6 kB gzipped more on every page load. Visited timeframes are kept for 2 minutes instead, and a request starts on hover. [22](#22-timeframe-switch-keep-what-was-visited-for-2-minutes-start-on-hover-do-not-fetch-everything)
+- **A price axis exactly as wide as its labels.** One live tick from 99.6 to 100.4 made the labels two characters longer, the plot 9 px narrower, and every candle moved sideways. [23](#23-the-price-axis-does-not-change-width-under-a-live-tick)
+- **"Aggregate everything from 1-minute candles."** Daily bars would have needed about 43,000 1-minute candles per symbol in memory and in REST credits. [6](#6-history-per-timeframe-from-the-server-live-1min-aggregated-in-the-core)
+
 ## 1. Own charting library, no chart dependency
 - **Chose:** everything on screen is drawn by `lib/` on a 2D canvas. Runtime dependencies of the library: none.
 - **Why:** the brief bans Chart.js, Lightweight Charts and uPlot and asks for our own solution.
@@ -42,6 +55,7 @@ One entry per decision: what was chosen, why, and what was tried or rejected.
 ## 8. One disposables list
 - **Chose:** every listener, observer, animation frame and timer the chart creates is registered in `Disposables`; `destroy()` runs the list. The feed adapter closes itself on the chart's `destroy` event.
 - **Why:** one place to check for leaks, and a test can wrap the browser functions and assert nothing is left.
+- **What the test missed:** `resize()`, `setTimeframe()` and `setSeries()` called after `destroy()` still requested an animation frame. `test/destroy.test.ts` uses a fake canvas that kept measuring 800x400 after removal; a real removed canvas measures 0x0, and that difference hid it. A review that used only the public API found it. Now `mount.ts` has a live flag and `ChartCore` drops every call after `destroy()`; `test/public-api.test.ts` covers each one.
 
 ## 9. Frames only when dirty
 - **Chose:** the core calls `invalidate()` when something visible changed; the renderer requests one animation frame if none is pending. An idle chart schedules nothing.
@@ -148,3 +162,12 @@ One entry per decision: what was chosen, why, and what was tried or rejected.
 - **The last kept candle is left out** when the kept history is shown. It was still forming when it was fetched; shown as it was and then corrected by the refresh, it would be logged as a revision of a closed candle. It comes back with the refresh.
 - **Rejected:** fetching all six timeframes at load. Measured on production for BTC/USD: 10.1 to 11.6 kB gzipped per timeframe above 1m (500 candles each; 1m is 18.8 kB), so 54.6 kB more on every page load, as five more requests, for switches most visitors never make, and the README promises one timeframe at a time. It would also only help the first switch; the second is already covered by the kept copy.
 - **Cost:** on touch there is no hover, so the first visit to a timeframe still waits one round trip. Up to six histories (about 6 x 500 candles as objects) are held for up to 2 minutes; they are dropped on the next fetch after that and when the feed closes.
+
+## 23. The price axis does not change width under a live tick
+- **Chose:** the chart remembers the widest price axis it has drawn for the current view and passes it to the scene builder as a minimum (`minAxisWidth`), so the scene stays a function of its input. When the labels need more than that, the axis takes what they need plus 14 px (two characters), and the frame is built again before it is drawn. The minimum is forgotten on `setTimeframe`, `setSeries`, a non-merge `setHistory` and a resize. Zoom and pan keep it.
+- **Why:** the brief asks for live updates with no layout jumps. The axis was exactly as wide as its longest label, so one tick from 99.6 to 100.4 (labels from `99.6` to `100.40`) narrowed the plot from 752 to 743 px and moved every candle 9 px.
+- **Why the spare 14 px:** "may grow, never shrink" alone still jumps once, on the tick that needs the room. With two characters to spare, a price gaining a digit, a decimal or both fits without moving anything. `test/public-api.test.ts` sends that tick and compares the plot width and the last candle's x.
+- **X-ray:** opening a candle changes the labels (a finer scale), which may widen the axis. Closing puts the minimum back to what it was, so the picture after closing is the one from before (tested).
+- **Rejected:** a fixed axis width. It is either too narrow for BTC with decimals or wastes a fifth of a phone screen on a 2-digit price.
+- **Rejected:** measuring the text in the canvas. The core has no DOM, and the estimate (0.62 of the font size per character) is what a port would use too.
+- **Cost:** the plot is 14 px narrower than it strictly needs to be, and a price that gains three or more characters at once still moves the plot, once. The first frame of a view is built twice.

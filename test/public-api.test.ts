@@ -141,3 +141,37 @@ test('a late 1-minute candle on 1h widens the shown hour; a 6-minute hole is rep
   chart.update('p', c(T + 9 * 3600 + 36 * M, 1)); // minutes 30 to 35 missing
   assert.deepEqual(gaps, [6]);
 });
+
+// "No layout jumps": the price axis is as wide as its labels, so a price that
+// gains a digit used to narrow the plot and shift every candle sideways.
+test('a live tick that adds a digit to the price labels does not move the plot', () => {
+  const chart = createHeadlessChart({ timers: quiet });
+  chart.setSeries('p');
+  chart.setHistory('p', Array.from({ length: 50 }, (_, i) => ({ time: T + i * M, open: 99, high: 99.6, low: 98.8, close: 99.2 })));
+  const lastX = (scene: ReturnType<typeof chart.buildScene>) => {
+    const bodies = scene.commands.slice(0, scene.count).filter((c) => c.kind === 'rect' && c.h < scene.plotHeight && c.x + c.w <= scene.plotWidth && c.y + c.h <= scene.plotHeight);
+    return Math.max(...bodies.map((c) => c.x));
+  };
+  const a = chart.buildScene(800, 400);
+  const before = { plotWidth: a.plotWidth, decimals: a.decimals, x: lastX(a) };
+  assert.equal(chart.update('p', { time: T + 49 * M + 5, price: 100.4 }), 'updated');
+  const b = chart.buildScene(800, 400);
+  assert.notEqual(b.decimals, before.decimals, 'the labels did change: this is the case that used to jump');
+  assert.equal(b.plotWidth, before.plotWidth, 'the plot is as wide as before');
+  assert.equal(lastX(b), before.x, 'and the last candle is where it was');
+
+  // The other way round: the axis may grow when it must, and then stays.
+  const c2 = createHeadlessChart({ timers: quiet });
+  c2.setSeries('p');
+  c2.setHistory('p', [{ time: T, open: 9, high: 9.5, low: 8.5, close: 9 }]);
+  const narrow = c2.buildScene(800, 400).plotWidth;
+  c2.update('p', { time: T + M, price: 123456789 });
+  const wide = c2.buildScene(800, 400).plotWidth;
+  assert.ok(wide < narrow, 'labels that do not fit get a wider axis');
+  c2.update('p', { time: T + 2 * M, price: 123456700 });
+  assert.equal(c2.buildScene(800, 400).plotWidth, wide);
+  // A new view starts again: timeframe, size.
+  c2.resize(700, 400);
+  c2.setHistory('p', [{ time: T, open: 9, high: 9.5, low: 8.5, close: 9 }]);
+  assert.equal(800 - narrow, 700 - c2.buildScene().plotWidth, 'new history at a new size: the axis is as narrow as its labels again');
+});

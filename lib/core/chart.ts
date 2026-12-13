@@ -12,6 +12,7 @@ import { MINUTE, detailRange, unwarpX, xrayStats, xrayWarp } from './xray.ts';
 type Listener<K extends keyof ChartEvents> = (payload: ChartEvents[K]) => void;
 
 const RIGHT_PAD = 4; // empty slots kept after the newest candle
+const AXIS_SPARE = 14; // px the price axis takes beyond its labels when it has to grow: two more characters
 
 // The host's clock and timer, if it has the usual ones. Looked up by name so
 // the core still compiles without DOM or Node typings.
@@ -52,6 +53,13 @@ export class ChartCore {
   #lastUpdateAt = 0; // when the upstream last had data; 0: nothing heard yet, so nothing to be stale about
   #stale = false;
   // The opened candle (X-ray): its 1-minute candles live here, not in the series.
+  // Widest price axis drawn for this view. The axis is as wide as its labels;
+  // without this, one tick that adds a digit (99.9 to 100.1) would narrow the
+  // plot and shift every candle sideways. It grows and does not shrink until the
+  // view is a new one: timeframe, series, new history or size. Whenever it has
+  // to grow it takes AXIS_SPARE more than it needs.
+  #axisMin = 0;
+  #axisBeforeXray = 0;
   #xray: { id: string; time: number; status: XrayState['status']; detail: SeriesStore } | null = null;
   #xrayLoad = 0; // number of the latest loadDetail call; older results are ignored
   #loadDetail: ChartOptions['loadDetail'];
@@ -91,6 +99,7 @@ export class ChartCore {
       s.onRevision = (revision) => this.#emit('revision', { id, revision });
       this.#series.set(id, s);
     }
+    this.#axisMin = 0;
     this.#sceneSeries = [...this.#series.values()].map((s) => ({ get columns() { return s.shown; }, options: s.options, marks: s.marks }));
     this.#invalidate();
   }
@@ -102,6 +111,7 @@ export class ChartCore {
     if (this.#destroyed) return false; // a late fetch or socket message after destroy() is not an error
     const s = this.#need(id);
     this.#loaded = true;
+    if (!opts.merge) this.#axisMin = 0;
     const interval = opts.timeframe ? intervalOf(opts.timeframe) : this.#view.interval;
     const ok = this.#follow(() => s.setHistory(candles, interval, opts.merge ?? false, this.#timers.now()));
     if (ok && !opts.merge && interval === this.#view.interval) this.#clamp(); // keep some of the new history on screen
@@ -158,6 +168,7 @@ export class ChartCore {
     this.setXray(null); // an opened candle belongs to the timeframe it was opened on
     const x = anchorX ?? this.#lastX ?? this.#plotWidth();
     this.#timeframe = timeframe;
+    this.#axisMin = 0;
     for (const s of this.#series.values()) s.setTimeframe(interval);
     retime(this.#view, this.#plotWidth(), x, interval);
     // No clamp here: the new timeframe's history has not arrived yet, and
@@ -171,6 +182,7 @@ export class ChartCore {
     if (width === this.#width && height === this.#height) return;
     this.#width = width;
     this.#height = height;
+    this.#axisMin = 0;
     this.#invalidate();
   }
 
@@ -221,6 +233,7 @@ export class ChartCore {
     if (time === null) {
       if (!this.#xray) return true;
       this.#xray = null;
+      this.#axisMin = this.#axisBeforeXray; // the fitted scale's labels go, and so does the room they needed
       this.#xrayLoad++;
       this.#emit('xray', null);
       this.#invalidate();
@@ -245,6 +258,7 @@ export class ChartCore {
     }
     if (!this.#loadDetail && !detail.candles.length) return false;
     this.#notice = null;
+    if (!this.#xray) this.#axisBeforeXray = this.#axisMin;
     const xr = (this.#xray = { id, time: from, status: 'loading' as XrayState['status'], detail });
     const load = ++this.#xrayLoad;
     const done = (empty: string, candles?: readonly Candle[]) => {
@@ -313,12 +327,22 @@ export class ChartCore {
   // ---- output ----
 
   buildScene(width = this.#width, height = this.#height): Scene {
+    if (width !== this.#width || height !== this.#height) this.#axisMin = 0;
     this.#width = width;
     this.#height = height;
     const first = this.#series.values().next().value;
     const title = [first?.options.label, this.#timeframe].filter(Boolean).join(' · ');
     const latest = this.#placed && !this.#following() && this.#endSlot() > -Infinity;
-    const scene = buildScene({ width, height, theme: this.#theme, view: this.#view, series: this.#sceneSeries, crosshair: this.#crosshair, title, honest: this.#honest, stale: this.#stale, xray: this.#xrayInput(), notice: this.#notice, loading: !this.#loaded, latest }, this.#scene);
+    const input: SceneInput = { width, height, theme: this.#theme, view: this.#view, series: this.#sceneSeries, crosshair: this.#crosshair, title, honest: this.#honest, stale: this.#stale, xray: this.#xrayInput(), notice: this.#notice, loading: !this.#loaded, latest, minAxisWidth: this.#axisMin };
+    let scene = buildScene(input, this.#scene);
+    // The labels need more room than this view has given them (always so on its
+    // first frame): take it with AXIS_SPARE on top and build again, so the frame
+    // that is drawn already has it. The spare is what lets 99.6 become 100.40
+    // without the plot moving; growing only after the fact would still jump once.
+    if (this.#loaded && first?.shown.length && width - scene.plotWidth > this.#axisMin) {
+      input.minAxisWidth = this.#axisMin = width - scene.plotWidth + AXIS_SPARE;
+      scene = buildScene(input, this.#scene);
+    }
     latestButton(scene.plotWidth, scene.plotHeight, this.#latest);
     if (!latest) this.#latest.w = 0;
     return scene;

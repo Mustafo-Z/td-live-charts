@@ -48,6 +48,10 @@ Details:
   passes it with `{ merge: true }`: each candle goes through the rules above, so
   nothing is duplicated. Data changes never move the view unless it is on the
   live edge, so the user's zoom and pan survive.
+- **No layout jump.** An update never changes the width of the plot: the price
+  axis keeps the widest width it has had for this view, with two characters to
+  spare, so a price that gains a digit (99.6 to 100.4) leaves every candle where
+  it was. A new timeframe, series, history or size starts again (DECISIONS.md 23).
 
 ## Revisions (honest data)
 

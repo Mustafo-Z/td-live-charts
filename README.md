@@ -1,13 +1,15 @@
 # td-live-charts
 
 A candlestick charting library written from scratch for the Twelve Data hackathon:
-no Chart.js, no Lightweight Charts, no uPlot, no framework. 13.9 kB gzipped, zero
-runtime dependencies (`npm run size`). One TypeScript service reads the Twelve Data WebSocket and
+no Chart.js, no Lightweight Charts, no uPlot, no framework. 14.0 kB gzipped, zero
+runtime dependencies (`npm run size`): the library imports nothing. The four packages under
+`dependencies` in `package.json` (`ws`, `tsx`, `esbuild`, `typescript`) are the demo server's and the
+deploy's, which builds and runs from source; none is in the bundle. One TypeScript service reads the Twelve Data WebSocket and
 feeds the demo.
 
 - **Live demo:** https://tdcharts.mziyo.com (BTC/USD, pill says LIVE, REPLAY or SIM)
 - **Test harness:** https://tdcharts.mziyo.com/examples/harness.html (one button per failure)
-- **Why each choice:** [DECISIONS.md](DECISIONS.md) (22 entries, each with what was rejected). Research: [RESEARCH.md](RESEARCH.md). Brief: [BRIEF.md](BRIEF.md).
+- **Why each choice:** [DECISIONS.md](DECISIONS.md) (23 entries, each with what was rejected, and a [list of what didn't work](DECISIONS.md#what-didnt-work) at the top). Research: [RESEARCH.md](RESEARCH.md). Brief: [BRIEF.md](BRIEF.md).
 
 <p>
   <img src="docs/img/gap-and-ghost.png" alt="Test harness: a revised candle keeps a dashed outline of what it first showed, and five minutes without data stay on the axis, hatched" width="41%">
@@ -90,6 +92,17 @@ It uses only the public API above.
 Both were picked from the research, not from a checklist: [RESEARCH.md](RESEARCH.md)
 section 2 lists the friction points with links, section 4 says why these two.
 
+**How they fit together.** They answer the two questions you ask of any candle:
+"can I trust it?" and "what happened inside it?". Honest data marks the candles
+not to trust: a gap stays on the axis hatched, a candle revised after it closed
+keeps an outline of what it first showed, and a silent feed turns the price line
+grey. X-ray opens one candle and shows its minutes, and a missing minute inside
+it is hatched by the same function that hatches a gap on the main axis. The
+minutes sit in the same store class as every other candle, so the same update
+rules apply to them, and they are drawn by the same scene on the one price
+scale. X-ray adds a slot that widens and one drawing function, not a second
+chart.
+
 **A. Honest data.** Other charts hide what went wrong with the data. Lightweight
 Charts' index axis squeezes missing intervals out, so a 3-hour outage looks like
 continuous trading; a candle that changes after it closed changes silently.
@@ -146,9 +159,9 @@ and press **Late tick**, **5 min gap**, **Pause feed**, **X-ray**.
 Size, measured by `npm run size` (minified, gzip level 9):
 
 ```
-lib/core (no DOM: data, scales, scene)    10.5 kB gzipped  (28.5 kB minified)
-whole library (core + canvas + feed)      13.7 kB gzipped  (36.3 kB minified)
-dist/tdcharts.js (IIFE, one <script>)     13.9 kB gzipped  (36.7 kB minified)
+lib/core (no DOM: data, scales, scene)    10.6 kB gzipped  (28.8 kB minified)
+whole library (core + canvas + feed)      13.8 kB gzipped  (36.6 kB minified)
+dist/tdcharts.js (IIFE, one <script>)     14.0 kB gzipped  (37.0 kB minified)
 runtime dependencies: 0
 ```
 

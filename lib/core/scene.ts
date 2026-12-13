@@ -93,6 +93,9 @@ export interface SceneInput {
   notice?: string | null; // one line in the readout, e.g. why a candle did not open
   loading?: boolean; // no data has arrived yet
   latest?: boolean; // the view is not on the newest candle: draw the "Latest" button
+  // The price axis is at least this wide (CSS px). The caller passes the widest
+  // it has drawn for this view, so a price gaining a digit does not move the plot.
+  minAxisWidth?: number;
 }
 
 export interface SceneXray {
@@ -130,7 +133,7 @@ export function buildScene(input: SceneInput, out: Scene): Scene {
     step = niceStep(out.range.max - out.range.min, Math.floor(plotH / 44));
     out.decimals = decimalsFor(step);
     const longest = Math.max(out.range.max.toFixed(out.decimals).length, out.range.min.toFixed(out.decimals).length);
-    plotW = Math.max(1, width - Math.max(48, Math.ceil(longest * size * 0.62) + 16));
+    plotW = Math.max(1, width - Math.max(48, input.minAxisWidth ?? 0, Math.ceil(longest * size * 0.62) + 16));
   }
   out.plotWidth = plotW;
   WARP = xray ? xrayWarp(view, plotW, xray.time) : null;
