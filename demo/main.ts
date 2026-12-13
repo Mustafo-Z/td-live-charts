@@ -13,6 +13,7 @@ let feed: Feed | undefined;
 let timeframe = '1m';
 let server = { mode: '', state: '', tps: 0, clients: 0 };
 let socketOpen = false;
+let staleSeconds = 0; // from the chart's 'stale' event; 0 = updates are arriving
 
 function open(symbol: string): void {
   // Switching symbol tears the chart down and builds a new one, which also
@@ -23,6 +24,8 @@ function open(symbol: string): void {
   chart.setSeries('price', { type: 'candles', label: symbol });
   if (DEBUG) (window as any).__chart = chart; // ?debug=1 only: lets a test script read getState()
   chart.on('timeframe', (e) => { timeframe = e.timeframe; showTimeframe(); });
+  staleSeconds = 0;
+  chart.on('stale', (e) => { staleSeconds = e.stale ? Math.max(1, e.seconds) : 0; showFeed(); });
   feed = connectFeed(chart, {
     url: `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`,
     seriesId: 'price',
@@ -45,8 +48,9 @@ function open(symbol: string): void {
 // The label comes from the server's feed mode: LIVE, REPLAY or SIM, never guessed here.
 function showFeed(): void {
   const up = socketOpen && (server.mode !== 'live' || server.state === 'live');
-  $('feed').textContent = !socketOpen ? 'reconnecting' : up ? server.mode : `live: ${server.state}`;
-  $('feed').className = `pill ${up ? server.mode : 'down'}`;
+  const stale = up && staleSeconds > 0; // connected, but the chart has heard nothing
+  $('feed').textContent = !socketOpen ? 'reconnecting' : stale ? `STALE ${staleSeconds}s` : up ? server.mode : `live: ${server.state}`;
+  $('feed').className = `pill ${stale ? 'stale' : up ? server.mode : 'down'}`;
 }
 
 function showTimeframe(): void {
@@ -63,13 +67,14 @@ showTimeframe();
 
 // Counters straight from getState(): what the chart did with every update.
 setInterval(() => {
-  const s = chart?.getState().series.price;
-  if (!s) return;
+  const state = chart?.getState();
+  const s = state?.series.price;
+  if (!state || !s) return;
   const c = s.counters;
   const cell = (label: string, value: string | number) => `<span>${label} <b>${value}</b></span>`;
   $('hud').innerHTML = [
     cell('candles', s.candles), cell('appended', c.appended), cell('updated', c.updated), cell('merged late', c.merged + c.inserted),
-    cell('duplicates', c.duplicate), cell('dropped', c.dropped), cell('missing intervals', s.gaps.count),
+    cell('duplicates', c.duplicate), cell('dropped', c.dropped), cell('missing intervals', state.integrity.gaps), cell('revised', state.integrity.revisions),
     cell('server ticks/s', server.tps.toFixed(1)), cell('clients', server.clients),
   ].join('');
 }, 1000);

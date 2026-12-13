@@ -50,3 +50,31 @@ One entry per decision: what was chosen, why, and what was tried or rejected.
 ## 10. The chart never opens a socket
 - **Chose:** `lib/feed/` is an optional adapter that only calls the public API (`setHistory`, `update`, `getState`, `on`).
 - **Why:** the library works with any data source, and the harness can script a feed with the same calls.
+
+## 11. Original feature A: Honest data
+- **Chose:** the chart shows where its data cannot be fully trusted. Missing intervals inside the loaded range are hatched and the readout gives their length. A closed candle that an update changes afterwards is recorded as a revision (before, after, when, cause) in a log of the last 500 per series, and drawn as a dashed outline of the old candle with a dot above. If no update arrives for `staleAfterMs` (default 5 s), the last-price line goes grey and dashed and a `stale` event fires every second. All of it is in `getState().integrity` and the `gap`, `revision` and `stale` events; `honestData: false` turns it off.
+- **Why (evidence, from [RESEARCH.md](RESEARCH.md) section 2):** hidden or wrongly drawn gaps are the most-reported problem in the sample: Lightweight Charts [#1426](https://github.com/tradingview/lightweight-charts/issues/1426), [#699](https://github.com/tradingview/lightweight-charts/issues/699), [#1288](https://github.com/tradingview/lightweight-charts/issues/1288); Highcharts [#13516](https://github.com/highcharts/highcharts/issues/13516); uPlot [#1109](https://github.com/leeoniya/uPlot/issues/1109). Late updates are rejected or merged silently: Lightweight Charts [#592](https://github.com/tradingview/lightweight-charts/issues/592). History changes without the chart saying so: TradingView's [Repainting](https://www.tradingview.com/pine-script-docs/concepts/repainting/) docs.
+- **Not claimed as research-backed:** the stale flag. No user report for it turned up in the sample; it is a small addition on top of the update path.
+- **A revision is:** an update for a candle older than the newest one that leaves its open, high, low or close different. Not a revision: any change to the newest candle, a merge that changes nothing, a candle that fills an empty slot.
+- **Rejected:** keeping every revision. A feed that revises constantly would grow the log without bound; older entries are dropped and counted in `revisionsDropped`.
+- **Rejected:** carrying revisions across a timeframe switch. A revision is a change to one candle of one timeframe; the log is cleared on a switch.
+- **Rejected:** re-arming a timer on every update for the stale check. One timer waits at a time and looks at the time of the last update when it fires, so a burst of 100,000 updates sets one timer.
+- **Rejected:** `setTimeout` inside the core as a hard dependency. The core takes a `timers` option (`now`, `set`, `clear`) and only defaults to the global ones, so it still compiles without DOM typings and a Flutter host can pass its own.
+
+## 12. Original feature B: Candle X-ray
+- **Chose:** on a timeframe above 1m, a candle can be opened to show the 1-minute candles inside it, in place and on the same price scale. Evidence and details are in the entry added with the feature.
+- **Why (evidence):** TradingView built intrabar inspection only for strategy backtests ([Bar Magnifier](https://www.tradingview.com/support/solutions/43000669285-what-is-bar-magnifier-backtesting-mode/)); Lightweight Charts users push 1-minute data into higher timeframes by hand ([#1624](https://github.com/tradingview/lightweight-charts/issues/1624), [#2069](https://github.com/tradingview/lightweight-charts/issues/2069)); switching timeframe to look costs them their view ([#1875](https://github.com/tradingview/lightweight-charts/issues/1875)). Nobody asks for it by name, so it is pitched as "see inside without switching", not as a requested feature.
+
+## 13. Built, but not claimed as original: a view that holds still (C), health counters and cleanup proof (E)
+- **Chose:** C is decision 7 plus the timeframe switch that keeps the time under the cursor. E is the counters in `getState()`, the harness, the `destroy()` test and the soak test.
+- **Why not claimed:** C answers Lightweight Charts [#1875](https://github.com/tradingview/lightweight-charts/issues/1875), [#998](https://github.com/tradingview/lightweight-charts/issues/998), [#1521](https://github.com/tradingview/lightweight-charts/issues/1521), but it is the expected behaviour done properly, not a new idea. E answers the memory reports (Highcharts [#22632](https://github.com/highcharts/highcharts/issues/22632), [#21392](https://github.com/highcharts/highcharts/issues/21392); ECharts [#20151](https://github.com/apache/echarts/issues/20151); amCharts [#2039](https://github.com/amcharts/amcharts5/issues/2039)) with proof rather than a feature.
+
+## 14. Left out
+- **Indicator panes:** the most-discussed request found (Lightweight Charts [#50](https://github.com/tradingview/lightweight-charts/issues/50)), but Lightweight Charts v5 and TradingView have them now. Breadth, not depth.
+- **Time-zone lens:** real pain ([time-zones docs](https://tradingview.github.io/lightweight-charts/docs/time-zones), [#1910](https://github.com/tradingview/lightweight-charts/issues/1910)), but TradingView's app has it, daylight-saving edges are a risk in one day, and the demo feed trades around the clock so it would barely show.
+- **Drawing tools, WebGL:** canvas 2D on the visible slice is enough at these data sizes.
+- **Automatic data grouping:** grouping by surprise is itself a reported problem (Highcharts [#23853](https://github.com/highcharts/highcharts/issues/23853)). The timeframe stays explicit.
+
+## 15. The server sends a closed candle's final state
+- **Chose:** the WebSocket hub keeps pending candles per symbol, interval and candle time, so a frame that spans a minute boundary carries the closed candle's last state and then the new candle.
+- **Why:** it kept only the newest candle per series, so the last tick of a minute could be lost in the browser when the next minute started inside the same 33 ms frame. With revisions drawn, a browser candle that silently differs from the server's is exactly the fault the feature exists to expose.

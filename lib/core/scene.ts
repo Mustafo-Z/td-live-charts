@@ -4,7 +4,8 @@
 import type { Columns } from './columns.ts';
 import { autoRange, decimalsFor, niceStep, priceAtY, yOfPrice, type PriceRange } from './pricescale.ts';
 import { formatClock, formatDay, formatTick, slotAtX, timeStep, xOfSlot, type TimeView } from './timescale.ts';
-import type { SeriesOptions, Theme } from './types.ts';
+import type { RevisionMark } from './series.ts';
+import type { Candle, SeriesOptions, Theme } from './types.ts';
 
 export interface DrawCommand {
   kind: 'rect' | 'line' | 'text' | 'path';
@@ -74,6 +75,7 @@ export class Scene {
 export interface SceneSeries {
   columns: Columns;
   options: SeriesOptions;
+  marks?: Map<number, RevisionMark>; // revised candles, by candle time
 }
 
 export interface SceneInput {
@@ -84,6 +86,8 @@ export interface SceneInput {
   series: SceneSeries[]; // the first one owns the legend, last-price line and gap bands
   crosshair: { x: number; y: number } | null;
   title: string; // legend prefix, e.g. "BTC/USD · 1m"
+  honest?: boolean; // hatch gaps, mark revisions
+  stale?: boolean; // the feed has gone quiet
 }
 
 const TIME_AXIS_HEIGHT = 24;
@@ -134,7 +138,9 @@ export function buildScene(input: SceneInput, out: Scene): Scene {
     const k = series[s].columns;
     const i0 = Math.max(0, k.lowerBound(Math.floor(fromTime / view.interval) * view.interval) - 1);
     const i1 = Math.min(k.length, k.lowerBound(toTime) + 1);
-    if (s === 0) gapBands(out, k, i0, i1, view, plotW, plotH, theme.gap);
+    if (s === 0) gapBands(out, k, i0, i1, view, plotW, plotH, theme.gap, input.honest ? theme.gapHatch : '');
+    const marks = series[s].marks;
+    if (input.honest && marks?.size && series[s].options.type !== 'line') ghosts(out, k, i0, i1, marks, view, plotW, plotH, theme.revision);
     if (series[s].options.type === 'line') linePath(out, k, i0, i1, view, plotW, plotH, series[s].options.color ?? theme.line);
     else candles(out, k, i0, i1, view, plotW, plotH, series[s].options.upColor ?? theme.up, series[s].options.downColor ?? theme.down);
   }
@@ -162,8 +168,9 @@ export function buildScene(input: SceneInput, out: Scene): Scene {
     const i = main.length - 1;
     const y = Math.round(yOfPrice(range, plotH, main.close[i]));
     if (y >= 0 && y <= plotH) {
-      const color = main.close[i] >= main.open[i] ? series[0].options.upColor ?? theme.up : series[0].options.downColor ?? theme.down;
-      out.line(0, y, plotW, y, color, 2);
+      // Stale: the price is the last one heard, not the current one, so the line goes grey and dashed.
+      const color = input.stale ? theme.stale : main.close[i] >= main.open[i] ? series[0].options.upColor ?? theme.up : series[0].options.downColor ?? theme.down;
+      out.line(0, y, plotW, y, color, input.stale ? 6 : 1);
       label(out, plotW, y, width - plotW, main.close[i].toFixed(d), color, '#ffffff', size);
     }
   }
@@ -187,15 +194,25 @@ export function buildScene(input: SceneInput, out: Scene): Scene {
   }
 
   // Legend: OHLC of the candle under the crosshair, or of the last candle.
+  const crossTime = ch && legendIndex < 0 && main?.length ? Math.floor(slotAtX(view, plotW, ch.x)) * view.interval : NaN;
+  const gapAt = main && crossTime === crossTime ? gapAround(main, crossTime, view.interval) : null;
   if (main && legendIndex >= 0) {
     const i = legendIndex;
     const ld = Math.max(d, 2);
     const up = main.close[i] >= main.open[i];
     const text = `O ${main.open[i].toFixed(ld)}  H ${main.high[i].toFixed(ld)}  L ${main.low[i].toFixed(ld)}  C ${main.close[i].toFixed(ld)}`;
+    const titleW = (input.title.length + 2) * (size + 1) * 0.62;
     out.text(8, 14, input.title, theme.text, 'left', size + 1, true);
-    out.text(8 + (input.title.length + 2) * (size + 1) * 0.62, 14, text, up ? theme.up : theme.down, 'left', size + 1);
+    // On a narrow chart the numbers go under the title.
+    const below = 8 + titleW + text.length * (size + 1) * 0.58 > plotW;
+    out.text(below ? 8 : 8 + titleW, below ? 30 : 14, text, up ? theme.up : theme.down, 'left', size + 1);
+    const mark = input.honest && ch ? series[0].marks?.get(main.time[i]) : undefined;
+    if (mark) notes(out, revisionText(mark, ld), below ? 46 : 30, plotW, theme.revision, size);
+  } else if (gapAt && input.honest) {
+    out.text(8, 14, input.title, theme.text, 'left', size + 1, true);
+    notes(out, gapText(gapAt.from, gapAt.to, view.interval), 30, plotW, theme.revision, size);
   } else if (input.title) {
-    out.text(8, 14, ch && main?.length ? `${input.title}  no data for this interval` : input.title, theme.text, 'left', size + 1, true);
+    out.text(8, 14, input.title, theme.text, 'left', size + 1, true);
   }
   return out;
 }
@@ -252,13 +269,100 @@ function linePath(out: Scene, k: Columns, i0: number, i1: number, view: TimeView
   }
 }
 
-// A band over every run of empty slots, so missing data is visible, not squeezed out.
-function gapBands(out: Scene, k: Columns, i0: number, i1: number, view: TimeView, plotW: number, plotH: number, color: string): void {
+// A band over every run of empty slots, so missing data is visible, not squeezed
+// out. With `hatch` it is also hatched. A gap wider than the screen is clipped
+// to it, so it costs the same to draw as a narrow one.
+function gapBands(out: Scene, k: Columns, i0: number, i1: number, view: TimeView, plotW: number, plotH: number, color: string, hatch: string): void {
   for (let i = Math.max(1, i0); i < i1; i++) {
     if (k.time[i] - k.time[i - 1] <= view.interval) continue;
-    const x0 = Math.round(xOfSlot(view, plotW, k.time[i - 1] / view.interval + 1));
-    const x1 = Math.round(xOfSlot(view, plotW, k.time[i] / view.interval));
+    const x0 = Math.max(0, Math.round(xOfSlot(view, plotW, k.time[i - 1] / view.interval + 1)));
+    const x1 = Math.min(plotW, Math.round(xOfSlot(view, plotW, k.time[i] / view.interval)));
+    if (x1 <= x0) continue;
     out.rect(x0, 0, x1 - x0, plotH, color);
+    if (!hatch) continue;
+    // Diagonals x + y = c, 8 px apart on a grid fixed to the screen, cut to the band.
+    const p = out.path(hatch, 1);
+    for (let c = Math.ceil(x0 / 8) * 8; c < x1 + plotH; c += 8) {
+      const xa = Math.max(x0, c - plotH);
+      const xb = Math.min(x1, c);
+      if (xb <= xa) continue;
+      if (p.n) { p.points[p.n++] = NaN; p.points[p.n++] = NaN; }
+      p.points[p.n++] = xa; p.points[p.n++] = c - xa;
+      p.points[p.n++] = xb; p.points[p.n++] = c - xb;
+    }
+  }
+}
+
+// The run of missing intervals that contains `time`, if it is inside the loaded range.
+export function gapAround(k: Columns, time: number, interval: number): { from: number; to: number } | null {
+  const i = k.lowerBound(time);
+  if (i <= 0 || i >= k.length || k.time[i] === time) return null;
+  return { from: k.time[i - 1] + interval, to: k.time[i] - interval };
+}
+
+export function durationText(seconds: number): string {
+  if (seconds < 3600) return `${Math.round(seconds / 60)} min`;
+  if (seconds < 86400) return `${+(seconds / 3600).toFixed(1)} h`;
+  const days = +(seconds / 86400).toFixed(1);
+  return `${days} ${days === 1 ? 'day' : 'days'}`;
+}
+
+// "No data, 3 min (12:03 to 12:05 UTC)". from/to are the first and last missing interval starts.
+export function gapText(from: number, to: number, interval: number): string {
+  const stamp = (t: number) => (interval >= 86400 ? formatDay(t) : Math.floor(from / 86400) === Math.floor(to / 86400) ? formatClock(t) : `${formatDay(t)} ${formatClock(t)}`);
+  const span = from === to ? stamp(from) : `${stamp(from)} to ${stamp(to)}`;
+  return `No data, ${durationText(to - from + interval)} (${span} UTC)`;
+}
+
+// "Revised 14:03:12, close 101.20 -> 101.50 (late update)": the candle as first
+// shown against the candle now, and when the latest change arrived (UTC).
+export function revisionText(mark: RevisionMark, decimals: number): string {
+  const was = mark.first.before;
+  const now = mark.last.after;
+  const changes: string[] = [];
+  for (const f of ['close', 'high', 'low', 'open'] as const) {
+    if (was[f] !== now[f]) changes.push(`${f} ${was[f].toFixed(decimals)} -> ${now[f].toFixed(decimals)}`);
+  }
+  const t = Math.floor(mark.last.at / 1000);
+  const sec = t % 60;
+  const times = mark.n > 1 ? `, ${mark.n} times` : '';
+  return `Revised ${formatClock(t)}:${sec < 10 ? '0' : ''}${sec}, ${changes.join(', ')} (${mark.last.cause === 'late' ? 'late update' : 'refetch after reconnect'}${times})`;
+}
+
+// A note under the legend, wrapped at spaces to the plot width.
+function notes(out: Scene, text: string, y: number, plotW: number, color: string, size: number): void {
+  const max = Math.max(16, Math.floor((plotW - 16) / (size * 0.58)));
+  while (text.length) {
+    let cut = text.length <= max ? text.length : text.lastIndexOf(' ', max);
+    if (cut <= 0) cut = max;
+    out.text(8, y, text.slice(0, cut), color, 'left', size);
+    text = text.slice(cut).trimStart();
+    y += size + 5;
+  }
+}
+
+// The candle as it was first shown, as a dashed outline behind the candle as it
+// is now, and a dot above so a revision is visible even when the outline is hidden.
+function ghosts(out: Scene, k: Columns, i0: number, i1: number, marks: Map<number, RevisionMark>, view: TimeView, plotW: number, plotH: number, color: string): void {
+  const half = Math.max(2, Math.min(Math.floor(view.spacing / 2), Math.floor(view.spacing * 0.36) + 3));
+  const r = out.range;
+  for (let i = i0; i < i1; i++) {
+    const mark = marks.get(k.time[i]);
+    if (!mark) continue;
+    const was: Candle = mark.first.before;
+    const x = Math.round(xOfSlot(view, plotW, k.time[i] / view.interval + 0.5));
+    const yHigh = Math.round(yOfPrice(r, plotH, was.high));
+    const yLow = Math.round(yOfPrice(r, plotH, was.low));
+    const top = Math.round(yOfPrice(r, plotH, Math.max(was.open, was.close)));
+    const bottom = Math.max(top + 1, Math.round(yOfPrice(r, plotH, Math.min(was.open, was.close))));
+    out.line(x, yHigh, x, top, color, 2);
+    out.line(x, bottom, x, yLow, color, 2);
+    out.line(x - half, top, x + half + 1, top, color, 2);
+    out.line(x - half, bottom, x + half + 1, bottom, color, 2);
+    out.line(x - half, top, x - half, bottom, color, 2);
+    out.line(x + half, top, x + half, bottom, color, 2);
+    const yDot = Math.min(yHigh, Math.round(yOfPrice(r, plotH, k.high[i]))) - 8;
+    out.rect(x - 1, yDot - 1, 3, 3, color);
   }
 }
 

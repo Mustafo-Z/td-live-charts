@@ -37,6 +37,9 @@ export class SeriesStore {
     this.prevTickTime = this.prevTickPrice = NaN;
     const sorted = history.filter(valid).map((c, i) => ({ c, i })).sort((a, b) => a.c.time - b.c.time || a.i - b.i);
     for (const { c } of sorted) this.write(this.bucket(c.time), c.open, c.high, c.low, c.close, c.time);
+    // Every candle but the newest is complete: its close is final, so a tick
+    // that turns up later can widen its high or low but not replace its close.
+    for (let i = 0; i < this.candles.length - 1; i++) this.lastTs[i] = this.candles.time[i] + this.interval;
     this.trim();
   }
 

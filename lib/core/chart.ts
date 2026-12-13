@@ -5,11 +5,26 @@ import { priceAtY } from './pricescale.ts';
 import { Scene, buildScene, type SceneSeries } from './scene.ts';
 import { Series } from './series.ts';
 import { clampView, pan, retime, slotAtX, zoomAt, type TimeView } from './timescale.ts';
-import { DEFAULT_THEME, TIMEFRAMES, type Candle, type ChartEvents, type ChartOptions, type ChartState, type SeriesOptions, type Theme, type Update, type UpdateResult } from './types.ts';
+import { DEFAULT_THEME, TIMEFRAMES, type Candle, type ChartEvents, type ChartOptions, type ChartState, type Integrity, type Revision, type SeriesOptions, type Theme, type Timers, type Update, type UpdateResult } from './types.ts';
 
 type Listener<K extends keyof ChartEvents> = (payload: ChartEvents[K]) => void;
 
 const RIGHT_PAD = 4; // empty slots kept after the newest candle
+
+// The host's clock and timer, if it has the usual ones. Looked up by name so
+// the core still compiles without DOM or Node typings.
+function defaultTimers(): Timers {
+  const g = globalThis as unknown as { setTimeout?: (fn: () => void, ms: number) => unknown; clearTimeout?: (h: unknown) => void };
+  return {
+    now: () => Date.now(),
+    set: (fn, ms) => {
+      const h = g.setTimeout?.(fn, ms) as { unref?: () => void } | undefined;
+      h?.unref?.(); // in Node: a waiting stale check does not keep the process alive
+      return h;
+    },
+    clear: (h) => g.clearTimeout?.(h),
+  };
+}
 
 export class ChartCore {
   #series = new Map<string, Series>();
@@ -28,6 +43,12 @@ export class ChartCore {
   #lastX: number | null = null; // where the pointer last was; outlives the crosshair
   #invalidate: () => void;
   #destroyed = false;
+  #honest: boolean;
+  #timers: Timers;
+  #staleAfter: number;
+  #staleTimer: unknown = null;
+  #lastUpdateAt = 0; // 0: no update yet, so nothing to be stale about
+  #stale = false;
 
   // onInvalidate: called whenever the next frame would differ from the last.
   constructor(options: ChartOptions = {}, onInvalidate: () => void = () => {}) {
@@ -37,6 +58,9 @@ export class ChartCore {
     this.#timeframe = options.timeframe ?? '1m';
     this.#view = { interval: intervalOf(this.#timeframe), right: 0, spacing: options.barSpacing ?? 8 };
     this.#invalidate = onInvalidate;
+    this.#honest = options.honestData ?? true;
+    this.#timers = options.timers ?? defaultTimers();
+    this.#staleAfter = options.staleAfterMs ?? 5000;
   }
 
   // ---- data ----
@@ -48,9 +72,11 @@ export class ChartCore {
     } else {
       const s = new Series(options, this.#baseInterval, this.#max);
       s.setTimeframe(this.#view.interval);
+      s.track = this.#honest;
+      s.onRevision = (revision) => this.#emit('revision', { id, revision });
       this.#series.set(id, s);
     }
-    this.#sceneSeries = [...this.#series.values()].map((s) => ({ get columns() { return s.shown; }, options: s.options }));
+    this.#sceneSeries = [...this.#series.values()].map((s) => ({ get columns() { return s.shown; }, options: s.options, marks: s.marks }));
     this.#invalidate();
   }
 
@@ -61,7 +87,7 @@ export class ChartCore {
     if (this.#destroyed) return false; // a late fetch or socket message after destroy() is not an error
     const s = this.#need(id);
     const interval = opts.timeframe ? intervalOf(opts.timeframe) : this.#view.interval;
-    const ok = this.#follow(() => s.setHistory(candles, interval, opts.merge ?? false));
+    const ok = this.#follow(() => s.setHistory(candles, interval, opts.merge ?? false, this.#timers.now()));
     if (ok && !opts.merge && interval === this.#view.interval) this.#clamp(); // keep some of the new history on screen
     this.#invalidate();
     return ok;
@@ -71,8 +97,19 @@ export class ChartCore {
   update(id: string, u: Update): UpdateResult {
     if (this.#destroyed) return 'dropped';
     const s = this.#need(id);
-    const result = this.#follow(() => s.update(u));
+    const k = s.shown;
+    const lastBefore = k.length ? k.time[k.length - 1] : NaN;
+    const result = this.#follow(() => s.update(u, this.#honest ? this.#timers.now() : 0));
     this.#emit('update', { id, result });
+    if (this.#honest) {
+      this.#heard();
+      // A candle appended more than one interval after the previous one leaves a gap.
+      const shown = s.shown;
+      const last = shown.length ? shown.time[shown.length - 1] : NaN;
+      if (last - lastBefore > this.#view.interval) {
+        this.#emit('gap', { id, from: lastBefore + this.#view.interval, to: last - this.#view.interval, count: (last - lastBefore) / this.#view.interval - 1 });
+      }
+    }
     if (result !== 'duplicate' && result !== 'dropped' && result !== 'invalid') this.#invalidate();
     return result;
   }
@@ -144,7 +181,7 @@ export class ChartCore {
     this.#height = height;
     const first = this.#series.values().next().value;
     const title = [first?.options.label, this.#timeframe].filter(Boolean).join(' · ');
-    return buildScene({ width, height, theme: this.#theme, view: this.#view, series: this.#sceneSeries, crosshair: this.#crosshair, title }, this.#scene);
+    return buildScene({ width, height, theme: this.#theme, view: this.#view, series: this.#sceneSeries, crosshair: this.#crosshair, title, honest: this.#honest, stale: this.#stale }, this.#scene);
   }
 
   // A copy of the chart's state. It holds no candles except the last one.
@@ -165,6 +202,7 @@ export class ChartCore {
       visibleRange: this.#placed ? Object.freeze({ from: slotAtX(this.#view, plotW, 0) * this.#view.interval, to: this.#view.right * this.#view.interval }) : null,
       following: this.#following(),
       crosshair: info ? Object.freeze({ time: info.time, price: info.price }) : null,
+      integrity: Object.freeze(this.#integrity()),
       series: Object.freeze(series),
     });
   }
@@ -183,12 +221,59 @@ export class ChartCore {
     if (this.#destroyed) return;
     this.#destroyed = true;
     this.#emit('destroy', undefined);
+    if (this.#staleTimer !== null) this.#timers.clear(this.#staleTimer);
+    this.#staleTimer = null;
     this.#listeners.clear();
     this.#series.clear();
     this.#sceneSeries = [];
   }
 
   // ---- internals ----
+
+  #integrity(): Integrity {
+    const out: Integrity = { gaps: 0, revisions: 0, revisionsDropped: 0, duplicates: 0, outOfOrder: 0, dropped: 0, stale: this.#stale, staleSeconds: this.#staleSeconds(), lastRevision: null };
+    for (const s of this.#series.values()) {
+      out.gaps += s.gaps().count;
+      out.revisions += s.revisionCount;
+      out.revisionsDropped += s.revisionsDropped;
+      out.duplicates += s.counters.duplicate;
+      out.outOfOrder += s.counters.merged + s.counters.inserted;
+      out.dropped += s.counters.dropped;
+      const r: Revision | undefined = s.revisions[s.revisions.length - 1];
+      if (r && (!out.lastRevision || r.at > out.lastRevision.at)) out.lastRevision = Object.freeze({ ...r });
+    }
+    return out;
+  }
+
+  #staleSeconds(): number {
+    return this.#stale ? Math.floor((this.#timers.now() - this.#lastUpdateAt) / 1000) : 0;
+  }
+
+  // An update arrived. One timer at most is ever waiting: it is not re-armed
+  // per update, it checks the time of the last update when it fires.
+  #heard(): void {
+    this.#lastUpdateAt = this.#timers.now();
+    if (this.#stale) {
+      this.#stale = false;
+      this.#emit('stale', { stale: false, seconds: 0 });
+      this.#invalidate();
+    }
+    if (this.#staleTimer === null) this.#staleTimer = this.#timers.set(() => this.#checkStale(), this.#staleAfter);
+  }
+
+  #checkStale(): void {
+    this.#staleTimer = null;
+    if (this.#destroyed) return;
+    const quiet = this.#timers.now() - this.#lastUpdateAt;
+    if (quiet < this.#staleAfter) {
+      this.#staleTimer = this.#timers.set(() => this.#checkStale(), this.#staleAfter - quiet);
+      return;
+    }
+    if (!this.#stale) this.#invalidate();
+    this.#stale = true;
+    this.#emit('stale', { stale: true, seconds: this.#staleSeconds() });
+    this.#staleTimer = this.#timers.set(() => this.#checkStale(), 1000); // keeps the seconds current
+  }
 
   #need(id: string): Series {
     const s = this.#series.get(id);

@@ -4,7 +4,7 @@ import { ChartCore } from './core/chart.ts';
 import type { Scene } from './core/scene.ts';
 import { DEFAULT_THEME, type Candle, type ChartEvents, type ChartOptions, type ChartState, type SeriesOptions, type Update, type UpdateResult } from './core/types.ts';
 
-export type { Candle, Tick, Update, UpdateResult, ChartOptions, ChartState, ChartEvents, SeriesOptions, Theme, Counters, Gaps } from './core/types.ts';
+export type { Candle, Tick, Update, UpdateResult, ChartOptions, ChartState, ChartEvents, SeriesOptions, Theme, Counters, Gaps, Revision, Integrity, Timers } from './core/types.ts';
 export type { Scene, DrawCommand } from './core/scene.ts';
 export { TIMEFRAMES } from './core/types.ts';
 
@@ -36,6 +36,12 @@ export interface Chart extends ChartData {
 
 export interface HeadlessChart extends ChartData {
   resize(width: number, height: number): void;
+  // What an input device does, for a host that has its own (tests, Flutter, a worker).
+  panBy(dx: number): void;
+  zoomBy(factor: number, anchorX?: number): void;
+  scrollToLive(): void;
+  setCrosshair(x: number, y: number): void;
+  clearCrosshair(): void;
   // The draw commands for one frame. The returned scene is reused by the next call.
   buildScene(width?: number, height?: number): Scene;
 }
@@ -62,6 +68,11 @@ export function createHeadlessChart(options: ChartOptions = {}): HeadlessChart {
     ...dataMethods(core),
     resize: (width, height) => core.resize(width, height),
     buildScene: (width, height) => core.buildScene(width, height),
+    panBy: (dx) => core.panBy(dx),
+    zoomBy: (factor, anchorX) => core.zoomBy(factor, anchorX),
+    scrollToLive: () => core.scrollToLive(),
+    setCrosshair: (x, y) => core.setCrosshair(x, y),
+    clearCrosshair: () => core.clearCrosshair(),
     destroy: () => core.destroy(),
   };
 }

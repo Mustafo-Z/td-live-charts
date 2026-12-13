@@ -43,3 +43,23 @@ Details:
   passes it with `{ merge: true }`: each candle goes through the rules above, so
   nothing is duplicated. Data changes never move the view unless it is on the
   live edge, so the user's zoom and pan survive.
+
+## Revisions (honest data)
+
+An update is recorded as a revision when all of these hold:
+
+1. its candle is older than the newest candle shown (the candle has closed);
+2. that candle already existed;
+3. its open, high, low or close is different afterwards.
+
+The record is `{ time, before, after, at, cause }`. `cause` is `late` for a live update and `refetch` for a `setHistory(..., { merge: true })`. The last 500 per series are kept; older ones are dropped and counted. Changing the timeframe clears the log.
+
+Not a revision: any change to the newest candle; a merge that changes nothing; an older update that fills an empty slot (`inserted`).
+
+## Stale
+
+Every call to `update()` counts as hearing from the feed, whatever its result. After `staleAfterMs` (default 5,000) without one, `integrity.stale` is true and `stale` fires once a second with the seconds since the last update. The next update clears it. Loading history does not start the clock.
+
+## Late ticks and the close
+
+A tick becomes a candle's close only if it is not older than the tick that set the close. A candle loaded with `setHistory` is complete unless it is the newest one, so a late tick can widen its high or low but never replaces its close.

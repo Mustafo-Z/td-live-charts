@@ -16,18 +16,22 @@
   footer span { color: #8b949e; } footer b { color: #c9d1d9; font-weight: 500; }
   footer .bad b { color: #f85149; } footer .ok b { color: #3fb950; }
   #log { flex-basis: 100%; color: #8b949e; min-height: 1.4em; }
+  #pill { margin-left: auto; padding: 3px 10px; border-radius: 999px; font-weight: 600; font-size: 12px; background: #12301c; color: #3fb950; }
+  #pill.stale { background: #3a2a07; color: #e3b341; }
+  #pill.off { background: #1f2633; color: #8b949e; }
 </style>
 <header>
   <button id="duplicates" title="Send the last tick 100 more times">100 duplicates</button>
-  <button id="late" title="Send a tick for a candle 10 minutes ago">Out-of-order tick</button>
+  <button id="late" title="Send a tick for a candle that closed 10 minutes ago. The chart keeps a dashed outline of the old candle.">Late tick</button>
   <button id="ancient" title="Send a tick older than the kept window">Too-old tick</button>
   <button id="gap" title="The feed says nothing for 5 minutes">5 min gap</button>
   <button id="reconnect" title="Drop the feed for 3 minutes, then refetch history since the last candle and merge it">Reconnect</button>
   <button id="burst" title="100,000 ticks in one call stack">Burst 100k</button>
   <select id="tf" aria-label="Timeframe"></select>
-  <button id="pause">Pause feed</button>
+  <button id="pause" title="Stop the feed. After 5 seconds the chart says STALE.">Pause feed</button>
   <button id="destroy" title="destroy() and check that nothing is left registered">destroy()</button>
   <button id="create">Create again</button>
+  <span id="pill" title="Scripted feed: SCRIPTED while updates arrive, STALE when they stop">SCRIPTED</span>
 </header>
 <div id="chart"></div>
 <footer id="hud"></footer>
@@ -102,12 +106,25 @@
   let chart = null;
   const results = {};                                // counted from the `update` event
   let sent = 0;
+  let bursting = false;
 
   function create() {
     if (chart) return say('The chart already exists.');
     chart = TDCharts.createChart($('chart'), { timeframe: $('tf').value || '1m', maxCandles: 1440 });
     chart.setSeries('price', { type: 'candles', label: 'SCRIPTED' });
     chart.on('update', (e) => { results[e.result] = (results[e.result] ?? 0) + 1; });
+    const hm = (t) => new Date(t * 1000).toISOString().slice(11, 16);
+    chart.on('revision', ({ revision: r }) => {
+      if (bursting) return;
+      const changed = ['close', 'high', 'low', 'open'].filter((f) => r.before[f] !== r.after[f]).map((f) => `${f} ${r.before[f].toFixed(2)} -> ${r.after[f].toFixed(2)}`).join(', ');
+      say(`Revision: the closed ${hm(r.time)} candle changed, ${changed} (${r.cause}). Its old shape stays as a dashed outline with a dot above; hover it for the readout.`);
+    });
+    chart.on('gap', (g) => say(`Gap: no data for ${g.count} intervals, ${hm(g.from)} to ${hm(g.to)} UTC. The slots stay, hatched; hover them for the readout.`));
+    chart.on('stale', (e) => {
+      $('pill').textContent = e.stale ? `STALE ${e.seconds}s` : 'SCRIPTED';
+      $('pill').className = e.stale ? 'stale' : '';
+    });
+    $('pill').textContent = 'SCRIPTED'; $('pill').className = '';
     chart.on('timeframe', (e) => chart.setHistory('price', historyFor(e.interval)));
     chart.setHistory('price', historyFor(TDCharts.TIMEFRAMES[chart.getState().timeframe]));
     say('Chart created. The feed sends one tick every 250 ms; each tick is 5 s of feed time.');
@@ -128,11 +145,11 @@
   };
   $('late').onclick = () => {
     if (!chart) return;
-    const tick = { time: clock - 600, price: Math.round(price * 1.004 * 100) / 100 };
-    const before = chart.getState().series.price.last;
-    const result = send(tick);
-    const after = chart.getState().series.price.last;
-    say(`Tick for 10 minutes ago at ${tick.price}: "${result}". That candle's high widened; the last candle is ${JSON.stringify(before) === JSON.stringify(after) ? 'unchanged' : 'CHANGED'}.`);
+    // Ten minutes ago, above that candle's high, so the closed candle has to change.
+    const then = truth.get(Math.floor((clock - 600) / 60) * 60);
+    const tick = { time: clock - 600, price: Math.round(((then?.high ?? price) + 0.4) * 100) / 100 };
+    if (then) then.high = tick.price;
+    send(tick); // the 'revision' listener reports what changed
   };
   $('ancient').onclick = () => {
     if (!chart) return;
@@ -140,7 +157,7 @@
   };
   $('gap').onclick = () => {
     clock = Math.floor(clock / 60) * 60 + 6 * 60 - 5; // the next tick opens the minute after 5 silent ones
-    say('The feed skipped 5 minutes. Those minutes keep their slots: look for the shaded band, and "missing intervals" below.');
+    say('The feed skips 5 minutes...');
   };
   $('reconnect').onclick = () => {
     if (!chart || paused) return;
@@ -149,7 +166,7 @@
     const candles = chart.getState().series.price.candles;
     const since = chart.getState().series.price.last.time;
     for (let i = 0; i < 36; i++) nextTick();         // 3 minutes the chart never hears about
-    say('Feed dropped. The market moved on for 3 minutes without us...');
+    say('Feed dropped. The market moves on for 3 minutes without us; after 5 s of silence the chart says STALE...');
     setTimeout(() => {
       if (!chart) return;
       const { timeframe, interval } = chart.getState();
@@ -160,12 +177,14 @@
       say(`Reconnected: refetched from the last candle and merged. Candles ${candles} -> ${s.series.price.candles}, missing intervals ${s.series.price.gaps.count}. ` +
         (following ? 'The view was on the live edge, so it followed.' : `View ${JSON.stringify(s.visibleRange) === view ? 'did not move' : 'MOVED'}.`));
       paused = false;
-    }, 1500);
+    }, 7000);
   };
   $('burst').onclick = () => {
     if (!chart) return;
     const t0 = performance.now();
+    bursting = true;
     for (let i = 0; i < 100000; i++) send(nextTick());
+    bursting = false;
     const ms = performance.now() - t0;
     requestAnimationFrame(() => say(`100,000 ticks applied in ${ms.toFixed(0)} ms (${Math.round(100000 / ms * 1000).toLocaleString()} per second), one frame drawn. Candles kept: ${chart.getState().series.price.candles} of at most 1,440.`));
   };
@@ -174,6 +193,7 @@
     if (!chart) return;
     chart.destroy();
     chart = null;
+    $('pill').textContent = 'NO CHART'; $('pill').className = 'off';
     const left = live.listeners + live.frames.size + live.timers.size + live.observers;
     say(`destroy(): ${live.listeners} listeners, ${live.frames.size} animation frames, ${live.timers.size} timers, ${live.observers} observers, ${$('chart').childElementCount} DOM nodes left. ${left === 0 ? 'Clean.' : 'LEAK.'}`);
   };
@@ -189,7 +209,7 @@
     $('hud').innerHTML = [
       cell('sent', sent.toLocaleString()), cell('appended', c.appended), cell('updated', c.updated), cell('merged', c.merged), cell('inserted', c.inserted),
       cell('duplicates', c.duplicate), cell('dropped', c.dropped), cell('invalid', c.invalid),
-      cell('candles', p?.candles), cell('missing intervals', p?.gaps.count), cell('following', s ? s.following : '-'),
+      cell('candles', p?.candles), cell('missing intervals', s?.integrity.gaps), cell('revisions', s?.integrity.revisions), cell('stale', s ? s.integrity.stale : '-'), cell('following', s ? s.following : '-'),
       cell('listeners', live.listeners), cell('observers', live.observers), cell('pending timers', live.timers.size),
       cell('chart', chart ? 'alive' : 'destroyed', chart ? '' : registered ? 'bad' : 'ok'),
       '<div id="log">' + $('log')?.textContent + '</div>',

@@ -56,8 +56,10 @@ export class Hub {
       if (!c.symbols.has(tick.symbol)) continue;
       c.pendingTicks.set(tick.symbol, tick);
       for (const { interval, candle } of changes) {
+        // Keyed by candle time too: when a minute rolls over inside one frame,
+        // the closed candle's final state and the new candle are both sent.
         const key = `${tick.symbol}|${interval}`;
-        if (c.subs.has(key)) c.pendingCandles.set(key, candle);
+        if (c.subs.has(key)) c.pendingCandles.set(`${key}|${candle.time}`, candle);
       }
       this.schedule(c);
     }

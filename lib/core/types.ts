@@ -33,6 +33,35 @@ export interface Gaps {
   ranges: Array<{ from: number; to: number }>; // first and last missing interval start, at most 50
 }
 
+// A closed candle that an update changed afterwards.
+export interface Revision {
+  time: number; // the candle's interval start
+  before: Candle;
+  after: Candle;
+  at: number; // wall-clock time the change arrived, ms since 1970
+  cause: 'late' | 'refetch'; // a late live update, or a history refetch after a reconnect
+}
+
+// How far the data can be trusted. Counts are sums over every series.
+export interface Integrity {
+  gaps: number; // missing intervals inside the loaded range
+  revisions: number; // closed candles changed afterwards, in total
+  revisionsDropped: number; // of those, how many have left the 500-entry log
+  duplicates: number;
+  outOfOrder: number; // older updates merged or inserted by time
+  dropped: number; // older than the kept window
+  stale: boolean; // no update for longer than staleAfterMs
+  staleSeconds: number; // seconds since the last update, 0 when not stale
+  lastRevision: Readonly<Revision> | null;
+}
+
+// Clock and timer the stale check uses. A host without setTimeout supplies its own.
+export interface Timers {
+  now(): number; // ms
+  set(fn: () => void, ms: number): unknown;
+  clear(handle: unknown): void;
+}
+
 export interface SeriesOptions {
   type?: 'candles' | 'line';
   label?: string;
@@ -50,7 +79,10 @@ export interface Theme {
   down: string;
   line: string;
   crosshair: string;
-  gap: string;
+  gap: string; // band over missing intervals
+  gapHatch: string; // hatch lines on that band
+  revision: string; // ghost outline and dot on a revised candle
+  stale: string; // last-price line and label when the feed is stale
   font: string;
   fontSize: number;
 }
@@ -61,6 +93,12 @@ export interface ChartOptions {
   maxCandles?: number; // kept per series and timeframe, default 5000
   barSpacing?: number; // CSS pixels per time slot, default 8
   theme?: Partial<Theme>;
+  // Honest data: hatch gaps, record and draw revisions, flag a stale feed. Default true.
+  honestData?: boolean;
+  // Stale after this long without any update. Set it to about 3x the expected
+  // gap between updates. Default 5000 (about one event a second).
+  staleAfterMs?: number;
+  timers?: Timers; // default: Date.now and setTimeout
 }
 
 export interface ChartState {
@@ -72,6 +110,7 @@ export interface ChartState {
   readonly visibleRange: { readonly from: number; readonly to: number } | null;
   readonly following: boolean; // the view moves with new candles
   readonly crosshair: { readonly time: number; readonly price: number } | null;
+  readonly integrity: Readonly<Integrity>;
   readonly series: Readonly<Record<string, {
     readonly candles: number;
     readonly last: Readonly<Candle> | null;
@@ -85,6 +124,9 @@ export interface ChartEvents {
   timeframe: { timeframe: string; interval: number };
   range: { from: number; to: number };
   crosshair: { time: number; price: number; candle: Candle | null } | null;
+  revision: { id: string; revision: Revision };
+  gap: { id: string; from: number; to: number; count: number }; // first and last missing interval start
+  stale: { stale: boolean; seconds: number }; // repeats every second while stale
   destroy: undefined;
 }
 
@@ -99,7 +141,10 @@ export const DEFAULT_THEME: Theme = {
   down: '#ef5350',
   line: '#58a6ff',
   crosshair: '#6e7681',
-  gap: '#3a2a0755',
+  gap: '#d2992226',
+  gapHatch: '#d2992280',
+  revision: '#e3b341',
+  stale: '#6e7681',
   font: '-apple-system, BlinkMacSystemFont, "Segoe UI", Inter, sans-serif',
   fontSize: 11,
 };
