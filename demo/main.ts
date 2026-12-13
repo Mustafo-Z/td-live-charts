@@ -157,7 +157,8 @@ function gapSentence(): string {
   const n = Math.round((g.to - g.from) / chart!.getState().interval);
   const what = timeframe === '1m' ? plural(n, 'minute') : plural(n, `${timeframe} candle`);
   const span = timeframe === '1D' ? (n === 1 ? day(g.from) : `${day(g.from)} to ${day(g.to - 1)}`) : `${clock(g.from)} to ${clock(g.to)} UTC on ${day(g.from)}`;
-  return `${server.mode === 'live' ? 'Twelve Data' : 'The feed'} sent nothing for ${span} (${what}).`;
+  // "No data arrived", not "Twelve Data sent nothing": a restart of our own server leaves the same hole.
+  return `No data arrived for ${span} (${what}).`;
 }
 $('missing').addEventListener('click', () => {
   if (!chart || !newestGap?.to) return;

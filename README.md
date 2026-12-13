@@ -1,5 +1,8 @@
 # td-live-charts
 
+For a data provider, the worst bug report is "your chart is wrong". This chart shows what it
+received and what it didn't, and any candle opens to the minutes it was built from.
+
 A candlestick charting library written from scratch for the Twelve Data hackathon:
 no Chart.js, no Lightweight Charts, no uPlot, no framework. 14.2 kB gzipped, zero
 runtime dependencies (`npm run size`): the library imports nothing. The four packages under
@@ -54,6 +57,49 @@ chart.on('revision', (e) => console.log('a closed candle changed', e.revision));
 
 A full typed example with the feed adapter and the headless chart is
 [examples/typescript.ts](examples/typescript.ts); `npm run typecheck` compiles it.
+
+> **What we measured about the Twelve Data feed**
+> Production server, BTC/USD and ETH/USD on the WebSocket, 13 December 2026, one 10-minute window (11:07 to 11:17 UTC), read from `/api/health` at both ends and from the server's 2-second heartbeat. Ten minutes on one day, not a characterisation of the feed.
+> - **Tick timestamps are whole minutes.** All 864 ticks in the window had a timestamp on a minute boundary. So ticks inside a minute cannot be ordered by time, and the same (time, price) pair recurs.
+> - **About 1.4 ticks per second for the two symbols together** (864 ticks in 601 s). The server does not count per symbol.
+> - **307 of the 864 ticks (36%) repeated the tick before them**: same symbol, same timestamp, same price. The server drops them as duplicates. With minute timestamps, some may be separate trades at an unchanged price; the feed gives no way to tell (decision [20](DECISIONS.md#20-a-tick-is-a-duplicate-only-if-it-repeats-the-tick-before-it)).
+> - **0 late ticks and 0 ticks older than the kept window.** No tick carried an earlier timestamp than the one before it for its symbol.
+> - **Longest silence: between 8.7 and 10.5 s.** 8.7 s is the largest silence a heartbeat reported; heartbeats are 2 s apart, so the true figure can be up to 2 s more. It is why `STALE` waits 15 s (decision [17](DECISIONS.md#17-stale-means-the-upstream-is-silent-reconnecting-means-the-server-is)).
+
+## Wire it into your own test harness
+
+`createHeadlessChart` is the same chart without a canvas, so it runs in Node. Every
+`update()` returns what happened to it as a string, and `getState()` has the counters:
+
+```ts
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createHeadlessChart } from './lib/index.ts';
+
+test('duplicates, late ticks and bad timestamps', () => {
+  const chart = createHeadlessChart({ timeframe: '1m' });
+  chart.setSeries('price');
+  chart.setHistory('price', [{ time: 1797148800, open: 100, high: 101, low: 99, close: 100 }]);
+
+  assert.equal(chart.update('price', { time: 1797148860, price: 100.5 }), 'appended');
+  assert.equal(chart.update('price', { time: 1797148860, price: 100.5 }), 'duplicate');
+  assert.equal(chart.update('price', { time: 1797148980, price: 102 }), 'appended');   // skips one minute
+  assert.equal(chart.getState().series.price.gaps.count, 1);
+  assert.equal(chart.update('price', { time: 1797148920, price: 101 }), 'inserted');   // late: fills it
+  assert.equal(chart.update('price', { time: Date.now(), price: 101 }), 'invalid');    // milliseconds
+
+  const { counters, gaps } = chart.getState().series.price;
+  assert.deepEqual([counters.duplicate, counters.invalid, gaps.count], [1, 1, 0]);
+  assert.equal(chart.getCandles('price').length, 4);
+});
+```
+
+Run it with `node --import tsx --test your.test.ts` from this repository (I ran exactly this
+file; it passes). For more cases, [test/vectors/update-rules.json](test/vectors/update-rules.json)
+has 42 of them as data (history, updates, the result expected for each, the final candles), and
+[test/vectors.test.ts](test/vectors.test.ts) is the 47 lines that run them. In a browser, the
+[harness](https://tdcharts.mziyo.com/examples/harness.html?run=1) runs 10 checks the same way and
+prints the API lines each one calls.
 
 ## API
 
@@ -195,7 +241,7 @@ tab or with a debugger. No client-side code can prevent that, and this library
 does not claim to. What it does do:
 
 - **Only what the view needs.** The demo requests one timeframe at a time, at most 1,500 candles: the one shown, or the one whose button the pointer is on. A timeframe visited in the last 2 minutes is shown from memory and then refreshed from its last candle on; X-ray requests the minutes of one candle. A frame draws only the visible slots (about 700 commands for 5,000 candles of history).
-- **No globals.** The script-tag build puts the `TDCharts` functions on `window` and nothing else. Series live in closures: the object `createChart` returns has no property that leads to the candle arrays. (`?debug=1` on the demo page puts the chart object, not the data, on `window.__chart` for test scripts.)
+- **No globals.** The script-tag build puts the `TDCharts` functions on `window` and nothing else. Series live in closures: the object `createChart` returns has no property that leads to the candle arrays. `getCandles()` returns a copy, new objects on every call, so changing what it returns changes nothing in the chart. (`?debug=1` on the demo page puts the chart object, not the data, on `window.__chart` for test scripts.)
 - **No DOM storage.** One canvas, no data attributes, no hidden nodes, no `localStorage`.
 - **State, not data.** `getState()` returns counters, the view and the last candle. Events carry the one candle they are about.
 - **Bounded.** Candles per series and timeframe are capped (`maxCandles`), the revision log at 500; older entries are dropped and counted.

@@ -187,5 +187,6 @@ Things that were built or assumed, turned out wrong, and were changed. Each link
 - **New public method:** `scrollTo(time)`. "Show missing data" has to move the view to a time, and the canvas chart had no call for that (only the user's hand, and `scrollToLive` on the headless chart).
 - **Rejected:** checks against the random scripted feed already on the page. The numbers would differ on every run, and a failure could not be repeated.
 - **Rejected:** "No gaps today" on the disabled button. The loaded range is about a day on 1m but 500 days on 1D, so it reads "No missing data" and its tooltip says "in the loaded range".
+- **Rejected:** "Twelve Data sent nothing for 11:05" as the gap sentence. The first gap production showed was the minute our own server restarted for a deploy. The page cannot tell the two apart, so it says "No data arrived for ...".
 - **Rejected:** thousands separators in the readout ("47,512"). The axis labels and the legend have none, and one price written two ways on one screen looks like two prices.
 - **Cost:** on a phone the legend and the buttons take about 90 px from the chart. `getState().visibleRange` read before the first frame can be a quarter of a candle off, because the price axis width is only settled by building a scene; the round-trip check builds one first.
