@@ -24,7 +24,7 @@ let switching: { tf: string; t0: number; ready: boolean } | null = null;
 let lastPriceAt = 0; // performance.now() of the last update the chart applied
 let openAfterSwitch = false; // "Look inside a candle" pressed on 1m: open once the 1h history is in
 let newestGap: { key: string; from: number; to: number } | null = null; // the newest run of missing candles, for "Show missing data"
-let notice: { text: string; until: number } | null = null; // a sentence that answers a button, shown for a few seconds
+let notice: { text: string; until: number; xray?: boolean } | null = null; // a sentence that answers a button, shown for a few seconds
 
 // The candles request the HTML preloads, so it is already on its way (or done) when this script runs.
 const preload = document.querySelector<HTMLLinkElement>('link[rel="preload"][as="fetch"]');
@@ -37,6 +37,7 @@ function open(symbol: string): void {
   // exercises destroy() on every switch.
   feed?.close();
   chart?.destroy();
+  if (notice?.xray) notice = null; // a destroyed chart sends no 'xray' event
   chart = createChart($('chart'), {
     timeframe,
     // Candle X-ray: the chart asks for the 1-minute candles inside one candle; the page fetches them from our server.
@@ -54,7 +55,11 @@ function open(symbol: string): void {
   });
   chart.on('timeframe', (e) => { timeframe = e.timeframe; showTimeframe(); });
   chart.on('update', (e) => { if (e.result !== 'duplicate' && e.result !== 'invalid' && e.result !== 'dropped') lastPriceAt = performance.now(); });
-  chart.on('xray', (x) => { $('inside').textContent = x ? 'Close the candle' : 'Look inside a candle'; });
+  chart.on('xray', (x) => {
+    $('inside').textContent = x ? 'Close the candle' : 'Look inside a candle';
+    // The candle closed (Escape, a switch, another button): the sentence about it goes with it.
+    if (!x && notice?.xray) { notice = null; showStats(); }
+  });
   $('inside').textContent = 'Look inside a candle';
   lastPriceAt = 0; newestGap = null; openAfterSwitch = false;
   staleSeconds = 0;
@@ -120,7 +125,7 @@ function switchTo(tf: string): void {
 const clock = (t: number) => new Date(t * 1000).toISOString().slice(11, 16);
 const day = (t: number) => new Date(t * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
 const plural = (n: number, one: string, many = one + 's') => `${n.toLocaleString('en')} ${n === 1 ? one : many}`;
-function say(text: string): void { notice = { text, until: performance.now() + 8000 }; showStats(); }
+function say(text: string, xray = false): void { notice = { text, until: performance.now() + 8000, xray }; showStats(); }
 
 // "Look inside a candle": Candle X-ray on the last finished candle. On 1m there
 // is nothing inside a candle, so it goes to 1h first and opens once that history is in.
@@ -132,9 +137,15 @@ function lookInside(): void {
   const full = candles[candles.length - 2]; // the last one is still forming
   if (!full) return say('There is no finished candle to open yet.');
   if (!chart.getState().following) chart.scrollTo(full.time);
-  if (chart.setXray(full.time)) say(`Opened the ${timeframe} candle that started at ${clock(full.time)} UTC: these are the 1-minute candles it was built from. Press the button again, or Escape, to close it.`);
+  if (chart.setXray(full.time)) say(`Opened the ${timeframe} candle that started at ${clock(full.time)} UTC: these are the 1-minute candles it was built from. Press the button again, or Escape, to close it.`, true);
 }
 $('inside').addEventListener('click', lookInside);
+// Escape closes the opened candle wherever the focus is. With the focus on the
+// canvas its own handler has already dealt with the key (and marked it handled),
+// so one press never does two things.
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && !e.defaultPrevented && chart?.getState().xray) chart.setXray(null);
+});
 
 // "Show missing data": the newest run of candles the feed never sent, found in
 // the chart's own candles (getCandles is a copy), then scrollTo puts it in the middle.

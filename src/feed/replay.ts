@@ -70,7 +70,8 @@ export class ReplayFeed extends EventEmitter implements Feed {
 
   private later(fn: () => void, ms: number): void {
     if (this.stopped) return;
-    const t = setTimeout(() => { this.timers.delete(t); fn(); }, ms);
+    // Already due (a pass that is running late): 0, not a negative delay, which Node warns about.
+    const t = setTimeout(() => { this.timers.delete(t); fn(); }, Math.max(0, ms));
     this.timers.add(t);
   }
 }

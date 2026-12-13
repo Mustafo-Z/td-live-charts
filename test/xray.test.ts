@@ -3,7 +3,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHeadlessChart, type Candle } from '../lib/index.ts';
 import { Columns } from '../lib/core/columns.ts';
-import { xrayText } from '../lib/core/scene.ts';
+import { fade, xrayText } from '../lib/core/scene.ts';
+import { DEFAULT_THEME } from '../lib/core/types.ts';
 import { detailRange, unwarpX, warpX, xrayStats, xrayWarp } from '../lib/core/xray.ts';
 
 const T = 1_797_120_000; // 2026-12-13 00:00 UTC
@@ -348,4 +349,56 @@ test('the readout does not say "Loading..." once every expected minute is there'
   assert.ok(!xrayText({ status: 'loading', ...at }, st, 2).includes('Loading'), '60/60 while the answer is on its way');
   assert.ok(xrayText({ status: 'loading', ...at }, { ...st, minutes: 12 }, 2).endsWith('12 of 60 minutes. Loading...'));
   assert.ok(!xrayText({ status: 'ready', ...at }, { ...st, minutes: 12 }, 2).includes('Loading'));
+});
+
+test('while a candle is open its neighbours are faded; closing brings their colours back', async () => {
+  const { up, down, background } = DEFAULT_THEME;
+  const candles = Array.from({ length: 40 }, (_, i) => (i % 2 ? hour(i, 101, 102, 99, 100) : hour(i)));
+  const chart = createHeadlessChart({ ...KEPT, timeframe: '1h', barSpacing: 10, loadDetail: async (_id, from) => Array.from({ length: 60 }, (_, m) => minute(from + m * 60)) });
+  chart.setSeries('p');
+  chart.setHistory('p', candles);
+  // Rect colours in the plot, without the last-price label on the axis.
+  const colours = () => { const s = chart.buildScene(800, 400); return s.commands.slice(0, s.count).filter((c) => c.kind === 'rect' && c.x + c.w <= s.plotWidth).map((c) => c.color); };
+  const count = (list: string[], colour: string) => list.filter((c) => c === colour).length;
+
+  const before = colours();
+  assert.ok(count(before, up) > 10 && count(before, down) > 10);
+  assert.equal(count(before, fade(up, background)) + count(before, fade(down, background)), 0);
+
+  chart.setXray(T + 19 * HOUR);
+  await tick();
+  const open = colours();
+  // Every neighbour is faded: two rects each (wick and body), for every candle but the opened one.
+  assert.equal(count(open, fade(up, background)) + count(open, fade(down, background)), count(before, up) + count(before, down) - 2);
+  // Full strength is left for the opened candle's minutes only: 60 of them, each a wick and a body.
+  assert.equal(count(open, up) + count(open, down), 120);
+  const scene = chart.buildScene(800, 400);
+  const lines = scene.commands.slice(0, scene.count).filter((c) => c.kind === 'line' && c.color === DEFAULT_THEME.xray);
+  assert.ok(lines.length >= 4, 'the frame and the H and L lines keep the X-ray colour');
+
+  chart.setXray(null);
+  assert.deepEqual(colours(), before, 'closed: exactly the colours from before');
+});
+
+test('fade: 28% of the colour, the rest background; other colour formats still draw', () => {
+  assert.equal(fade('#ffffff', '#000000'), '#474747');
+  assert.equal(fade('#86b8ae', '#0b0e14'), '#2d3e3f');
+  assert.equal(fade('#fff', '#000'), '#474747', 'short hex');
+  assert.equal(fade('rgb(255, 255, 255)', 'rgb(0 0 0)'), '#474747', 'rgb(), commas or spaces');
+  assert.equal(fade('#ffffff80', '#000000'), '#47474780', 'a see-through colour keeps its alpha');
+  assert.equal(fade('rgba(255, 255, 255, 0.5)', '#000000'), '#47474780');
+  assert.equal(fade('#ffffff', 'black'), '#ffffff47', 'a background it cannot read: the colour made more transparent');
+  assert.equal(fade('teal', '#000000'), 'teal', 'a colour it cannot read is left as it is, so the candle still draws');
+  assert.equal(fade('hsl(170 30% 60%)', '#000000'), 'hsl(170 30% 60%)');
+
+  // And through the public API: a theme in rgb() and a series colour by name.
+  const chart = createHeadlessChart({ ...KEPT, timeframe: '1h', theme: { up: 'rgb(134, 184, 174)', down: 'crimson' }, loadDetail: async () => [] });
+  chart.setSeries('p');
+  chart.setHistory('p', Array.from({ length: 10 }, (_, i) => (i % 2 ? hour(i, 101, 102, 99, 100) : hour(i))));
+  chart.resize(800, 400);
+  assert.ok(chart.setXray(T + 4 * HOUR));
+  const s = chart.buildScene(800, 400);
+  const seen = new Set(s.commands.slice(0, s.count).filter((c) => c.kind === 'rect').map((c) => c.color));
+  assert.ok(seen.has('#2d3e3f'), 'rgb() up colour is faded');
+  assert.ok(seen.has('crimson'), 'a named down colour is drawn as given');
 });

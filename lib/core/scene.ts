@@ -167,7 +167,13 @@ export function buildScene(input: SceneInput, out: Scene): Scene {
     const marks = series[s].marks;
     if (input.honest && marks?.size && series[s].options.type !== 'line') ghosts(out, k, i0, i1, marks, view, plotW, plotH, theme.revision, squeeze);
     if (series[s].options.type === 'line') linePath(out, k, i0, i1, view, plotW, plotH, series[s].options.color ?? theme.line);
-    else candles(out, k, i0, i1, view, plotW, plotH, series[s].options.upColor ?? theme.up, series[s].options.downColor ?? theme.down, squeeze, s === 0 && WARP ? xray!.time : NaN);
+    else {
+      // While a candle is open the scale fits it, so its neighbours run off the
+      // top and bottom of the plot. Faded, they read as "not what you are looking at".
+      const up = series[s].options.upColor ?? theme.up;
+      const down = series[s].options.downColor ?? theme.down;
+      candles(out, k, i0, i1, view, plotW, plotH, WARP ? fade(up, theme.background) : up, WARP ? fade(down, theme.background) : down, squeeze, s === 0 && WARP ? xray!.time : NaN);
+    }
     if (s === 0 && WARP && xray) stats = drawXray(out, xray, k, WARP, plotH, theme, series[0].options);
   }
 
@@ -543,6 +549,37 @@ function ghosts(out: Scene, k: Columns, i0: number, i1: number, marks: Map<numbe
     const yDot = Math.min(yHigh, Math.round(yOfPrice(r, plotH, k.high[i]))) - 8;
     out.rect(x - 1, yDot - 1, 3, 3, color);
   }
+}
+
+// How much of a neighbour's own colour is left while a candle is open.
+export const XRAY_FADE = 0.28;
+
+// #rgb, #rrggbb, #rrggbbaa, rgb() and rgba() to [r, g, b, a]; anything else: null.
+function parseColor(color: string): [number, number, number, number] | null {
+  const c = color.trim();
+  let m = /^#([0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i.exec(c);
+  if (m) {
+    const h = m[1].length === 3 ? m[1].replace(/./g, '$&$&') : m[1];
+    return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16), h.length === 8 ? parseInt(h.slice(6, 8), 16) / 255 : 1];
+  }
+  m = /^rgba?\(\s*([\d.]+)[\s,]+([\d.]+)[\s,]+([\d.]+)(?:[\s,/]+([\d.]+)(%?))?\s*\)$/i.exec(c);
+  if (!m) return null;
+  const a = m[4] === undefined ? 1 : Number(m[4]) / (m[5] ? 100 : 1);
+  return [Number(m[1]), Number(m[2]), Number(m[3]), Math.min(1, a)];
+}
+
+// `color` at `strength`, the rest of the way to `background`. Both hex or rgb():
+// a solid colour between the two. A format this does not read (a name, hsl())
+// with a colour it does: the colour made that much more transparent. Neither:
+// the colour as it is, so the candle still draws.
+export function fade(color: string, background: string, strength = XRAY_FADE): string {
+  const c = parseColor(color);
+  if (!c) return color;
+  const b = parseColor(background);
+  const hex = (v: number) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0');
+  if (!b || b[3] < 1) return `#${hex(c[0])}${hex(c[1])}${hex(c[2])}${hex(c[3] * strength * 255)}`;
+  const mix = (i: number) => hex(b[i] + (c[i] - b[i]) * strength);
+  return `#${mix(0)}${mix(1)}${mix(2)}${c[3] < 1 ? hex(c[3] * 255) : ''}`;
 }
 
 // Text colour for a filled label: white, or `dark` when the fill is a light colour.
