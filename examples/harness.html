@@ -36,14 +36,16 @@
   // Count what is registered with the browser. Wrapped before the library loads,
   // so everything the chart registers is seen.
   const live = { listeners: 0, frames: new Set(), timers: new Set(), observers: 0 };
-  let tracking = false; // only count what happens while the chart is being created or used
+  // Only calls made from the library's own file are counted, so other scripts
+  // on the page (this one, a CDN's injected script) do not show up as leaks.
+  const fromLibrary = () => /tdcharts\.js/.test(new Error().stack ?? '');
   const add = EventTarget.prototype.addEventListener;
   const remove = EventTarget.prototype.removeEventListener;
   const tracked = new Map(); // target -> Set of "type|listener id"
   const ids = new WeakMap(); let nextId = 0;
   const keyOf = (type, fn) => { if (!ids.has(fn)) ids.set(fn, ++nextId); return type + '|' + ids.get(fn); };
   EventTarget.prototype.addEventListener = function (type, fn, opts) {
-    if (tracking && fn) { const set = tracked.get(this) ?? tracked.set(this, new Set()).get(this); const k = keyOf(type, fn); if (!set.has(k)) { set.add(k); live.listeners++; } }
+    if (fn && fromLibrary()) { const set = tracked.get(this) ?? tracked.set(this, new Set()).get(this); const k = keyOf(type, fn); if (!set.has(k)) { set.add(k); live.listeners++; } }
     return add.call(this, type, fn, opts);
   };
   EventTarget.prototype.removeEventListener = function (type, fn, opts) {
@@ -52,14 +54,14 @@
     return remove.call(this, type, fn, opts);
   };
   const raf = window.requestAnimationFrame, caf = window.cancelAnimationFrame;
-  window.requestAnimationFrame = (fn) => { const id = raf((t) => { live.frames.delete(id); fn(t); }); if (tracking) live.frames.add(id); return id; };
+  window.requestAnimationFrame = (fn) => { const id = raf((t) => { live.frames.delete(id); fn(t); }); if (fromLibrary()) live.frames.add(id); return id; };
   window.cancelAnimationFrame = (id) => { live.frames.delete(id); caf(id); };
   const st = window.setTimeout, ct = window.clearTimeout;
-  window.setTimeout = (fn, ms, ...a) => { const id = st(() => { live.timers.delete(id); fn(...a); }, ms); if (tracking) live.timers.add(id); return id; };
+  window.setTimeout = (fn, ms, ...a) => { const id = st(() => { live.timers.delete(id); fn(...a); }, ms); if (fromLibrary()) live.timers.add(id); return id; };
   window.clearTimeout = (id) => { live.timers.delete(id); ct(id); };
   const RO = window.ResizeObserver;
   window.ResizeObserver = class extends RO {
-    constructor(fn) { super(fn); this.counted = tracking; if (tracking) live.observers++; }
+    constructor(fn) { super(fn); this.counted = fromLibrary(); if (this.counted) live.observers++; }
     disconnect() { if (this.counted) { this.counted = false; live.observers--; } super.disconnect(); }
   };
 </script>
@@ -103,7 +105,6 @@
 
   function create() {
     if (chart) return say('The chart already exists.');
-    tracking = true;
     chart = TDCharts.createChart($('chart'), { timeframe: $('tf').value || '1m', maxCandles: 1440 });
     chart.setSeries('price', { type: 'candles', label: 'SCRIPTED' });
     chart.on('update', (e) => { results[e.result] = (results[e.result] ?? 0) + 1; });
@@ -173,7 +174,6 @@
     if (!chart) return;
     chart.destroy();
     chart = null;
-    tracking = false;
     const left = live.listeners + live.frames.size + live.timers.size + live.observers;
     say(`destroy(): ${live.listeners} listeners, ${live.frames.size} animation frames, ${live.timers.size} timers, ${live.observers} observers, ${$('chart').childElementCount} DOM nodes left. ${left === 0 ? 'Clean.' : 'LEAK.'}`);
   };
