@@ -65,6 +65,21 @@ export class Hub {
     }
   }
 
+  // Candles that changed without a tick (a hole filled from REST history): sent
+  // like any other candle update, to the clients watching that series.
+  onCandles(symbol: string, changes: Change[]): void {
+    for (const c of this.clients) {
+      let any = false;
+      for (const { interval, candle } of changes) {
+        const key = `${symbol}|${interval}`;
+        if (!c.subs.has(key)) continue;
+        c.pendingCandles.set(`${key}|${candle.time}`, candle);
+        any = true;
+      }
+      if (any) this.schedule(c);
+    }
+  }
+
   broadcast(msg: object): void {
     const s = JSON.stringify(msg);
     for (const c of this.clients) if (c.ws.readyState === WebSocket.OPEN) c.ws.send(s);

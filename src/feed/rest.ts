@@ -1,5 +1,6 @@
 // Twelve Data REST client with a per-minute credit budget. Only the boot backfill
-// uses it; browser and API requests are served from memory.
+// and the gap heal (src/candles/heal.ts) use it; browser and API requests are
+// served from memory.
 import type { Bar } from '../candles/store.ts';
 
 const BASE = 'https://api.twelvedata.com';

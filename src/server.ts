@@ -5,6 +5,7 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { WebSocketServer } from 'ws';
 import { makeApi } from './api/api.ts';
+import { healGaps } from './candles/heal.ts';
 import { CandleStore, INTERVALS } from './candles/store.ts';
 import { existsSync, readdirSync, statSync } from 'node:fs';
 import { FallbackFeed } from './feed/fallback.ts';
@@ -97,7 +98,7 @@ function ticksPerSec(): number {
 }
 
 function health() {
-  const { ticks, late, tooOld, repeats } = store.stats;
+  const { ticks, late, tooOld, repeats, filled } = store.stats;
   return {
     ok: true,
     feed: { mode: mode(), configured: MODE, ...status, symbols: SYMBOLS, fallbacks_to_replay: fallback?.fallbacks ?? 0 },
@@ -109,6 +110,8 @@ function health() {
     late_ticks: late,
     too_old_ticks: tooOld,
     repeated_ticks: repeats,
+    gaps_filled_from_rest: filled,
+    gap_checks: heals,
     ws_frames_sent: hub.sent,
     ws_frames_skipped_slow_client: hub.skipped,
     rest_calls: rest.calls,
@@ -129,10 +132,30 @@ const statusMessage = () => ({
 
 feed.on('tick', onTick);
 feed.on('status', (s: FeedStatus) => {
+  // The upstream is back after being away: whatever minutes passed meanwhile are holes now.
+  if (s.state === 'live' && status.state !== 'live' && everLive) setTimeout(heal, 5000);
+  everLive ||= s.state === 'live';
   status = s;
   console.log(`[feed] ${s.state} ${s.detail}`);
   hub.broadcast(statusMessage());
 });
+
+// Holes are filled from REST 2 minutes after boot (the minute the restart cost),
+// after every upstream reconnect, and every 5 minutes. Live feed only: a replay
+// or a simulation has no REST history to heal from.
+let everLive = false;
+let healing = false;
+let heals = 0;
+async function heal(): Promise<void> {
+  if (healing || !KEY || mode() !== 'live') return;
+  healing = true;
+  heals++;
+  try {
+    await healGaps({ store, rest, hub, symbols: SYMBOLS, ok: () => mode() === 'live', log: console.log });
+  } finally {
+    healing = false;
+  }
+}
 
 // REST history, once at boot, 1min first because it is the default view.
 async function backfill(): Promise<void> {
@@ -198,6 +221,8 @@ server.listen(PORT, async () => {
   if (MODE === 'live') {
     feed.start();
     if (KEY) backfill();
+    setTimeout(heal, Number(env.HEAL_AFTER_S || 120) * 1000);
+    setInterval(heal, Number(env.HEAL_EVERY_S || 300) * 1000);
   } else {
     await localHistory(feed);
     feed.start();

@@ -76,3 +76,7 @@ Stale means the upstream has had no data for `staleAfterMs` (default 15,000). Tw
 ## Late ticks and the close
 
 A tick becomes a candle's close only if it is not older than the tick that set the close. A candle loaded with `setHistory` is complete unless it is the newest one, so a late tick can widen its high or low but never replaces its close.
+
+## A hole filled later
+
+The demo server fills minutes it missed (a restart, a dropped connection) from Twelve Data's REST history and sends each one as a finished 1-minute candle. To the chart that is an ordinary update for a time with no candle: the result is `inserted`, the missing-interval count goes down and the hatch closes. It is not a revision, because no closed candle changed. On a higher timeframe the minute merges into the candle that contains it (`merged`), which can be a revision if it widens a closed candle. A minute REST does not have is never sent, so it stays hatched.

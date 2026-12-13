@@ -13,7 +13,7 @@ feeds the demo.
 - **Live demo:** https://tdcharts.mziyo.com (BTC/USD, pill says LIVE, REPLAY or SIM)
 - **Test harness:** https://tdcharts.mziyo.com/examples/harness.html?run=1 (runs 10 checks through the public API and prints expected, got and PASS or FAIL for each; then one button per failure to try by hand)
 - **Embedded views:** https://tdcharts.mziyo.com/examples/embed.html (in page content, and in a resizable iframe the way a WebView hosts a page)
-- **Why each choice:** [DECISIONS.md](DECISIONS.md) (25 entries, each with what was rejected, and a [list of what didn't work](DECISIONS.md#what-didnt-work) at the top). Research: [RESEARCH.md](RESEARCH.md). Brief: [BRIEF.md](BRIEF.md).
+- **Why each choice:** [DECISIONS.md](DECISIONS.md) (26 entries, each with what was rejected, and a [list of what didn't work](DECISIONS.md#what-didnt-work) at the top). Research: [RESEARCH.md](RESEARCH.md). Brief: [BRIEF.md](BRIEF.md).
 
 <p>
   <img src="docs/img/gap-and-ghost.png" alt="Test harness: a revised candle keeps a dashed outline of what it first showed, and five minutes without data stay on the axis, hatched" width="41%">
@@ -64,6 +64,7 @@ A full typed example with the feed adapter and the headless chart is
 > - **About 1.4 ticks per second for the two symbols together** (864 ticks in 601 s). The server does not count per symbol.
 > - **307 of the 864 ticks (36%) repeated the tick before them**: same symbol, same timestamp, same price. The server drops them as duplicates. With minute timestamps, some may be separate trades at an unchanged price; the feed gives no way to tell (decision [20](DECISIONS.md#20-a-tick-is-a-duplicate-only-if-it-repeats-the-tick-before-it)).
 > - **0 late ticks and 0 ticks older than the kept window.** No tick carried an earlier timestamp than the one before it for its symbol.
+> - **A minute our server misses is in Twelve Data's REST history.** A restart or a dropped connection costs the minutes it lasts. The server asks REST for the last 30 one-minute bars 2 minutes after boot, after every reconnect and every 5 minutes, and puts a bar only where it has no candle; `/api/health` counts them as `gaps_filled_from_rest`. What stays hatched is a minute REST does not have either.
 > - **Longest silence: between 8.7 and 10.5 s.** 8.7 s is the largest silence a heartbeat reported; heartbeats are 2 s apart, so the true figure can be up to 2 s more. It is why `STALE` waits 15 s (decision [17](DECISIONS.md#17-stale-means-the-upstream-is-silent-reconnecting-means-the-server-is)).
 
 ## Wire it into your own test harness
